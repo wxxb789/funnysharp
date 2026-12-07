@@ -17,6 +17,7 @@
     <Compile Include="Proc.fs" />
     <Compile Include="Repo.fs" />
     <Compile Include="ActionPins.fs" />
+    <Compile Include="FileSizes.fs" />
     <Compile Include="DocsSnippets.fs" />
     <Compile Include="Inventory.fs" />
     <Compile Include="VerticalSlice.fs" />

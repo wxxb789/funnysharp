@@ -20,8 +20,8 @@ funnysharp/
 ├── docs/                 # product contract, grammar, per-carrier guides; next-stage/ = Goal 14 evidence-set workflow; goals/ frozen contracts
 ├── benchmarks/           # BenchmarkDotNet suites; isolated GreenDonut comparison; JSON receipts bound to eng/performance manifests
 ├── examples/             # executable examples + DocumentationSamples (byte-exact docs snippet contract)
-├── .github/workflows/    # release.yml (manual release gate) + tooling.yml (3-OS PR merge gate)
-└── FunnySharp.slnx       # 29 projects; excludes tests/FunnySharp.Compatibility
+├── .github/workflows/    # release.yml (manual release gate) + tooling.yml (3-OS checks + product build/tests)
+└── FunnySharp.slnx       # 40 projects; excludes tests/FunnySharp.Compatibility
 ```
 
 ## WHERE TO LOOK
@@ -47,7 +47,7 @@ funnysharp/
 | Compile-time fusion research | `docs/compile-time-fused-execution-evidence.md` | Goal 39 ADAPT summary-only; no public capability shipped |
 | Design intent and abstraction judgment | `docs/core-design.md` | enduring direction for goal-driven work |
 | Authoritative contracts | `docs/product-contract.md`, `docs/grammar.md` | boundaries + verb vocabulary |
-| PR merge gate | `.github/workflows/tooling.yml` | required `tooling-gate`; light 3-OS checks |
+| PR merge gate | `.github/workflows/tooling.yml` | required `tooling-gate`; product build/tests + 3-OS light checks |
 
 ## CODE MAP
 
@@ -131,6 +131,6 @@ dotnet fsi build.fsx -- -p eval-verify --task <area> --style <style> --run-dir <
 - Child knowledge bases: `tests/FunnySharp.VerticalSlice/AGENTS.md` (Goal 22 package-consumer vertical slice + its idiomatic-C# comparison + measurement harness),
   `src/FunnySharp/AGENTS.md`, `src/FunnySharp.Analyzers/AGENTS.md`, `src/FunnySharp.AspNetCore/AGENTS.md`, `tests/FunnySharp.Tests/AGENTS.md`, `tests/FunnySharp.Analyzers.Tests/AGENTS.md`, `tests/FunnySharp.AspNetCore.Tests/AGENTS.md`, `tests/FunnySharp.Compatibility/AGENTS.md`, `eng/AGENTS.md`, `eng/tools/AGENTS.md`, `eng/evaluation/AGENTS.md`, `benchmarks/AGENTS.md`, `examples/AGENTS.md`, `examples/FunnySharp.Examples/AGENTS.md`, `examples/FunnySharp.DocumentationSamples/AGENTS.md`, `docs/AGENTS.md`, `docs/goals/AGENTS.md`, `docs/plans/AGENTS.md`, `docs/next-stage/AGENTS.md` (+ analysis/, inventory/, inventory/generated/, call-sites-code/), `.github/workflows/AGENTS.md`.
 - `docs/next-stage/decision-record.md` is a pinned Goal 14 baseline - later goals append, never modify.
-- Heavy tests, full pre-check/release, package/platform/AOT checks, evaluation cohorts and benchmarks run only on explicit human request. Do not auto-run them in CI or Agent iterations. Daily checks use incremental project builds and small relevant tests.
+- Heavy checks (package/platform/AOT, the full pre-check/release, evaluation cohorts and benchmarks) run only on explicit human request. Do not auto-run them in Agent iterations; the automatic PR `product` job runs only the solution build and unit tests. Daily checks use incremental project builds and small relevant tests.
 - Timing is informational until a fixed-hardware runner exists; allocation budgets apply to manually requested measurements.
 - .NET 11 support ships as stable `net11.0` alongside `net10.0`; .NET 11 preview targeting remains unsupported (TODO.md).

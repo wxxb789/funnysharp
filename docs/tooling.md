@@ -15,7 +15,9 @@ project is a library for unit tests, not a command executable.
 
 `verify-tooling`, full test suites, package-only vertical slices, compatibility,
 trim/AOT, evaluation and benchmark measurements are explicit manual commands.
-Do not automatically run them in Agent iterations or push/PR CI.
+Do not automatically run them in Agent iterations. The only automatic full-suite
+run is the `product` job in `tooling.yml`; it covers the solution build and unit
+tests, not the other manual checks.
 
 `verify-tooling` runs locked restore, Release build, tests, both examples, format
 and snippets. It is not release evidence. `--json`, `--skip-docs`, `--skip-format`
@@ -24,11 +26,13 @@ it previously only set a Python/uv variable and did not make .NET offline.
 
 ## CI
 
-Automatic `tooling.yml` builds the harness and checks snippets and Git action pins.
-Its aggregate `tooling-gate` is required for ordinary PR merges; it does not prove
-product tests or release acceptance. `verify-ruleset` checks the default-branch
-merge policy, including the GitHub Actions binding, strict checks and zero bypass.
+Automatic `tooling.yml` builds the harness, checks snippets, Git action pins and
+tracked-file sizes on the matrix, and one Ubuntu `product` job builds the solution
+and runs every unit-test project. Its aggregate `tooling-gate` is required for
+ordinary PR merges; it does not prove package consumers, trim/AOT or release
+acceptance. `verify-ruleset` checks the default-branch merge policy, including the
+GitHub Actions binding, strict checks and zero bypass.
 
-`release.yml` runs package/platform tests only when manually dispatched. Its four
+`release.yml` runs package/platform tests only when manually dispatched. Its three
 platform checks gate release acceptance, not ordinary PR merges. Benchmarks remain
 developer-machine commands and are not triggered by CI.

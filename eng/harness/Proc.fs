@@ -5,6 +5,7 @@ module FunnySharp.Harness.Proc
 
 open System
 open System.Diagnostics
+open System.Text
 open FunnySharp.Harness.Output
 
 /// Captured process outcome: exit code plus the decoded stdout and stderr.
@@ -23,6 +24,13 @@ let private createStartInfo
     info.UseShellExecute <- false
     info.RedirectStandardOutput <- redirect
     info.RedirectStandardError <- redirect
+
+    if redirect then
+        // Git and the .NET CLI emit UTF-8 on every host; without this the
+        // Windows console code page would garble non-ASCII paths and output.
+        info.StandardOutputEncoding <- Encoding.UTF8
+        info.StandardErrorEncoding <- Encoding.UTF8
+
     workingDirectory |> Option.iter (fun dir -> info.WorkingDirectory <- dir)
     for arg in args do
         info.ArgumentList.Add arg

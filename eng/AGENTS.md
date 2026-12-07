@@ -24,7 +24,7 @@ transport, frozen replay, XML identity-binding or offline packet-verification la
   SHA file fingerprints, receipt/log hashes, or package/binary checksums.
 - Preserve locked NuGet restore, compiler diagnostics, allocation budgets, semantic
   tests and package trust-boundary checks. They test behavior, not identity ceremony.
-- Heavy tests, full pre-check/release, platform consumers and benchmarks are manual only; never auto-trigger them in CI or Agent iterations.
+- Heavy checks (package/platform/AOT, the full pre-check/release, platform consumers and benchmarks) are manual only; never auto-trigger them in Agent iterations. The automatic PR gate runs only the solution build and unit tests.
 - Run focused checks for changed behavior. Add controlled failing cases where they
   prove the checker rejects a real failure, not a changed receipt literal.
 - `tooling-gate` gates ordinary PR merges; only manual `release.yml` contexts gate release acceptance.

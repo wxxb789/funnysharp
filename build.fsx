@@ -3,6 +3,7 @@
 #load "eng/harness/Proc.fs"
 #load "eng/harness/Repo.fs"
 #load "eng/harness/ActionPins.fs"
+#load "eng/harness/FileSizes.fs"
 #load "eng/harness/DocsSnippets.fs"
 #load "eng/harness/Inventory.fs"
 #load "eng/harness/VerticalSlice.fs"
@@ -52,6 +53,7 @@ let private commands =
       { Name = "test"; Description = "Run the solution or one project's tests."; Options = "[--project <path>] [dotnet test options]"; Run = native "test" }
       { Name = "format"; Description = "Verify formatting for the solution or one project."; Options = "[--project <path>] [dotnet format options]"; Run = native "format" }
       { Name = "check-action-pins"; Description = "Check remote GitHub action pins."; Options = "[--repository-root <path>] [--verbose]"; Run = fun args -> ActionPins.main (Array.append [| "--verbose" |] args) }
+      { Name = "check-file-sizes"; Description = "Check tracked files against the 1 MiB size guard."; Options = "[--repository-root <path>]"; Run = FileSizes.main }
       { Name = "verify-docs-snippets"; Description = "Verify documentation samples against source regions."; Options = "[--repository-root <path>] [--samples-root <path>]"; Run = DocsSnippets.main }
       { Name = "verify-api-baseline"; Description = "Verify the public API baseline."; Options = "[--repository-root <path>] [--write]"; Run = ApiBaseline.main }
       { Name = "verify-tooling"; Description = "Run the local release pre-check."; Options = "[--repository-root <path>] [--json] [--skip-docs] [--skip-format]"; Run = tooling }

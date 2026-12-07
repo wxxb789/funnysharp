@@ -29,6 +29,7 @@
     <Compile Include="ConcurrencyOracleTests.fs" />
     <Compile Include="ApiBaselineTests.fs" />
     <Compile Include="CheckActionPinsTests.fs" />
+    <Compile Include="FileSizesTests.fs" />
     <Compile Include="DocsSnippetsTests.fs" />
     <Compile Include="InventoryTests.fs" />
     <Compile Include="VerticalSliceTests.fs" />
