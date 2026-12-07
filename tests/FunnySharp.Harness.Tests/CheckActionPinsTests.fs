@@ -295,7 +295,7 @@ type ToolingWorkflowStructureTests() =
     [<Fact>]
     member this.MatrixGateJobIsStable() =
         Assert.Contains("\n  tooling-gate:\n", this.ToolingText())
-        Assert.Contains("needs: tooling\n", this.ToolingText())
+        Assert.Contains("needs: [tooling, product]\n", this.ToolingText())
 
     [<Fact>]
     member this.WorkflowDoesNotShadowRequiredReleaseContexts() =

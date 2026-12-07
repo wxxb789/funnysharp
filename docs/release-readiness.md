@@ -36,8 +36,13 @@ Actions integration, with strict up-to-date checks and zero bypass actors.
 `verify-ruleset` verifies this merge policy. Manual release contexts are not
 required for ordinary merges, and a passing PR check is not release acceptance.
 
-The tooling matrix builds the harness and checks documentation snippets and action
-pins. It does not run product tests, package consumers, trimming or Native AOT.
+The `product` PR job builds `FunnySharp.slnx` in Release with locked restore and
+runs every unit-test project, so a source or test regression blocks the merge; it
+also rejects a summary reporting skipped tests, while the release protocol
+additionally requires every expected test assembly.
+The tooling matrix builds the harness, checks documentation snippets and action
+pins, and enforces the 1 MiB tracked-file guard. Neither job runs package
+consumers, trimming or Native AOT; those remain release-only.
 
 ## Required Release Platform Gates
 

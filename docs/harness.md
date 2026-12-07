@@ -45,13 +45,17 @@ pass through to `dotnet`. Without a project they target the solution. A bare
 invocation prints help and runs nothing. Fun.Build and its transitive dependencies
 are removed; one command registry owns dispatch and help.
 
-Heavy tests, full pre-checks, package/platform/AOT scenarios, evaluation cohorts and
-benchmarks are **manual only**. Do not run them automatically during Agent development.
-`release.yml` is workflow-dispatch only. Automatic tooling CI builds the harness
-and checks snippets/action references; its aggregate `tooling-gate` gates ordinary
-PR merges, not release acceptance. It never runs test suites, the full pre-check
-or benchmarks. `--offline` was removed because its old UV flag did not control .NET
-network access. Use native restore options and an already-restored build as needed.
+Heavy checks — package/platform/AOT scenarios, the full pre-check, evaluation cohorts
+and benchmarks — are **manual only**. The only automatic full-suite run is the
+`product` PR job's solution build and unit tests. Do not run the heavy checks
+automatically during Agent development.
+`release.yml` is workflow-dispatch only. Automatic tooling CI builds the harness,
+checks snippets/action references and tracked-file sizes, and a `product` job builds
+the full solution and runs every unit-test project; its aggregate `tooling-gate`
+gates ordinary PR merges, not release acceptance. It never runs the full pre-check,
+package consumers, trimming, Native AOT or benchmarks. `--offline` was removed
+because its old UV flag did not control .NET network access. Use native restore
+options and an already-restored build as needed.
 
 ## Pipelines
 
@@ -61,6 +65,7 @@ network access. Use native restore options and an already-restored build as need
 | `test` | Run the solution tests. |
 | `format` | Check C# formatting. |
 | `check-action-pins` | Check Git commit references for remote actions. |
+| `check-file-sizes` | Fail on a new committed tracked file above 1 MiB. |
 | `verify-docs-snippets` | Compare guide samples with compiling source regions. |
 | `verify-api-baseline` | Compare the reflected public API with its committed baseline. |
 | `verify-tooling` | Run contributor checks, not a release. |

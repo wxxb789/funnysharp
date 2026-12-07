@@ -1,8 +1,9 @@
 name: tooling
 
-# Lightweight PR merge checks on every supported operating system.
-# The required check is the aggregate `tooling-gate`; manually dispatched
-# release workflow contexts gate release acceptance, not ordinary PR merges.
+# Lightweight tooling checks on every supported operating system plus one Ubuntu
+# product build/test job. The required check is the aggregate `tooling-gate`;
+# manually dispatched release workflow contexts gate release acceptance, not
+# ordinary PR merges.
 #
 # No `paths` filter on purpose: the required check must always report a
 # result instead of staying pending on changes outside the filter.
@@ -67,12 +68,70 @@ jobs:
           dotnet fsi build.fsx -- -p check-action-pins 2>&1 \
             | tee "$RUNNER_TEMP/tooling-logs/action-pins.log"
 
+      - name: Check tracked file sizes
+        run: |
+          dotnet fsi build.fsx -- -p check-file-sizes 2>&1 \
+            | tee "$RUNNER_TEMP/tooling-logs/file-sizes.log"
+
       - name: Upload tooling logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tooling-logs-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/tooling-logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The harness checks above never compile the shipping projects. This job is the
+  # product gate: it builds the whole solution and runs every test project, so a
+  # source or unit-test regression cannot merge green. Platform proof, package
+  # consumers, trimming and Native AOT stay in the manually dispatched release.
+  product:
+    name: product (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+
+      - name: Prepare the product log directory
+        run: mkdir -p "$RUNNER_TEMP/product-logs"
+
+      - name: Build the product solution
+        run: |
+          dotnet fsi build.fsx -- -p build --configuration Release -p:RestoreLockedMode=true 2>&1 \
+            | tee "$RUNNER_TEMP/product-logs/build.log"
+
+      - name: Run the product tests
+        run: |
+          dotnet fsi build.fsx -- -p test --configuration Release --no-build 2>&1 \
+            | tee "$RUNNER_TEMP/product-logs/test.log"
+
+      - name: Reject skipped product tests
+        run: |
+          awk '
+            BEGIN { ansi = sprintf("%c", 27) "\\[[0-9;?]*[ -/]*[@-~]" }
+            { gsub(ansi, "") }
+            /^Test run summary:/ { in_summary = 1; next }
+            in_summary && $1 == "total:" { total = $2 }
+            in_summary && $1 == "skipped:" { skipped = $2; seen = 1 }
+            END { exit !(seen && skipped + 0 == 0 && total + 0 > 0) }
+          ' "$RUNNER_TEMP/product-logs/test.log" || {
+            echo '::error::the product test run reported skipped tests, zero tests or no test summary.'
+            exit 1
+          }
+
+      - name: Upload product logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: product-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/product-logs
           if-no-files-found: ignore
           retention-days: 7
 
@@ -83,7 +142,7 @@ jobs:
   # fails this gate.
   tooling-gate:
     name: tooling-gate
-    needs: tooling
+    needs: [tooling, product]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -91,13 +150,23 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Require the tooling matrix
+      - name: Require the tooling matrix and product gate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          product="${{ needs.product.result }}"
+          product_failed=0
+          if [ "$product" != "success" ]; then
+            echo "::error::the product build/test job concluded '$product'."
+            product_failed=1
+          fi
+
           result="${{ needs.tooling.result }}"
           if [ "$result" = "success" ]; then
-            echo "tooling matrix succeeded."
+            if [ "$product_failed" -ne 0 ]; then
+              exit 1
+            fi
+            echo "tooling matrix and product job succeeded."
             exit 0
           fi
 
@@ -156,6 +225,9 @@ jobs:
 
           if [ "$required" -lt 2 ]; then
             echo "::error::the required operating systems did not both report a result."
+            fail=1
+          fi
+          if [ "$product_failed" -ne 0 ]; then
             fail=1
           fi
           if [ "$fail" -ne 0 ]; then
