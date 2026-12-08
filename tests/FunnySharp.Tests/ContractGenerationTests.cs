@@ -237,4 +237,17 @@ public sealed class ContractGenerationTests
         Assert.True(empty.TryGetValue(out var none));
         Assert.Empty(none);
     }
+
+    [Fact]
+    public void GenerateSamplesCapsInitialReservationToTheNodeBudget()
+    {
+        var generated = Contract.Int32.GenerateSamples(
+            int.MaxValue,
+            new ContractGenerationOptions(seed: 1, maxNodes: 3));
+
+        var limitation = Assert.IsType<ContractLimitation>(
+            generated.TryGetError(out var error) ? error : null);
+        Assert.Equal(ContractDerivation.Generation, limitation.Derivation);
+        Assert.Contains("node budget", limitation.Reason, StringComparison.Ordinal);
+    }
 }

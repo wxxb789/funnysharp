@@ -19,12 +19,14 @@
     <Compile Include="ActionPins.fs" />
     <Compile Include="FileSizes.fs" />
     <Compile Include="DocsSnippets.fs" />
+    <Compile Include="InventorySpec.fs" />
     <Compile Include="Inventory.fs" />
     <Compile Include="VerticalSlice.fs" />
     <Compile Include="ToolingVerify.fs" />
     <Compile Include="Performance.fs" />
     <Compile Include="PerformanceDocs.fs" />
     <Compile Include="Ruleset.fs" />
+    <Compile Include="CompatibilitySpec.fs" />
     <Compile Include="Compatibility.fs" />
     <Compile Include="ReleaseProtocol.fs" />
     <Compile Include="ReleaseRun.fs" />
