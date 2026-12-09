@@ -19,7 +19,7 @@ open FunnySharp.Harness.Proc
 open FunnySharp.Harness.Repo
 
 let private usageLine =
-    "usage: Run-Release.ps1 -AttemptId ID [-RepositoryRoot PATH] [-OutputDirectory PATH]"
+    "usage: release -AttemptId ID [-RepositoryRoot PATH] [-OutputDirectory PATH]"
     + " [-CompatibilityRuntimeIdentifier RID] [-CompatibilityPackageFeed URL]"
     + " [-DistributionFeed URL] [-SkipBenchmarks]"
 

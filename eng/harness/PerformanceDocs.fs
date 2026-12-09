@@ -17,7 +17,7 @@ open FunnySharp.Harness.Output
 open FunnySharp.Harness.Repo
 
 let private usageLine =
-    "usage: Generate-PerformanceDocumentation [-RepositoryRoot PATH] [-ManifestPath PATH] [-Verify]"
+    "usage: generate-performance-docs [-RepositoryRoot PATH] [-ManifestPath PATH] [-Verify]"
 
 let private utf8NoBom = UTF8Encoding(false)
 
@@ -500,7 +500,7 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int
     match parseArgs argv with
     | Error message ->
         stderr.WriteLine usageLine
-        stderr.WriteLine("Generate-PerformanceDocumentation: error: " + message)
+        stderr.WriteLine("generate-performance-docs: error: " + message)
         2
     | Ok options ->
         let result =

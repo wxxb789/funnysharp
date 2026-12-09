@@ -365,7 +365,7 @@ let defaultCollaborators: Collaborators =
       RunGitHubCli = fun arguments -> runCaptureSync "gh" arguments }
 
 let private usageLine =
-    "usage: Verify-GitHubRuleset.ps1 [-Repository <owner/name>] [-TargetBranch <branch>] -RulesetId <id> -ExpectedIntegrationId <id> -OutputPath <path>"
+    "usage: verify-ruleset [-Repository <owner/name>] [-TargetBranch <branch>] -RulesetId <id> -ExpectedIntegrationId <id> -OutputPath <path>"
 
 let private helpText =
     String.concat
@@ -542,7 +542,7 @@ let mainWith
     match parseArgs argv with
     | Error message ->
         stderr.WriteLine usageLine
-        stderr.WriteLine("ERROR: " + sprintf "Verify-GitHubRuleset.ps1: %s" message)
+        stderr.WriteLine("ERROR: " + sprintf "verify-ruleset: %s" message)
         2
     | Ok options when options.Help ->
         stdout.WriteLine helpText
