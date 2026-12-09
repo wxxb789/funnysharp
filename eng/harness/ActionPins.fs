@@ -300,7 +300,7 @@ type private CliOptions =
       RepositoryRoot: string option
       Help: bool }
 
-let private usageLine = "usage: check_action_pins.py [-h] [--verbose] [--repository-root PATH]"
+let private usageLine = "usage: check-action-pins [-h] [--verbose] [--repository-root PATH]"
 
 let private helpText =
     String.concat
@@ -336,7 +336,7 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int
     match parseArgs argv with
     | Error message ->
         stderr.WriteLine usageLine
-        stderr.WriteLine("check_action_pins.py: error: " + message)
+        stderr.WriteLine("check-action-pins: error: " + message)
         2
     | Ok options when options.Help ->
         stdout.WriteLine helpText

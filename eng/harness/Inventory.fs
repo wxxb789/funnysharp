@@ -500,7 +500,7 @@ type private CliOptions =
       Help: bool }
 
 let private usageLine =
-    "usage: inventory.py [-h] [--baseline-root DIR] [--ref-pack-dir DIR] [--output-dir DIR] [--check-inputs] [baseline_root] [ref_pack_dir] [output_dir]"
+    "usage: generate-inventory [-h] [--baseline-root DIR] [--ref-pack-dir DIR] [--output-dir DIR] [--check-inputs] [baseline_root] [ref_pack_dir] [output_dir]"
 
 let private helpText =
     String.concat
@@ -661,7 +661,7 @@ let mainWith
     match parseArgs argv with
     | Error message ->
         stderr.WriteLine usageLine
-        stderr.WriteLine("inventory.py: error: " + message)
+        stderr.WriteLine("generate-inventory: error: " + message)
         2
     | Ok (options, positionals) when options.Help ->
         stdout.WriteLine helpText
@@ -675,7 +675,7 @@ let mainWith
             match pickAll options positionals with
             | Error message ->
                 stderr.WriteLine usageLine
-                stderr.WriteLine("inventory.py: error: " + message)
+                stderr.WriteLine("generate-inventory: error: " + message)
                 2
             | Ok (baselineRoot, refPackDir, outputDir) ->
                 let inputs = resolveInputs repo env baselineRoot refPackDir

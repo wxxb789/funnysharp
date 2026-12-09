@@ -352,7 +352,7 @@ type private CliOptions =
       Help: bool }
 
 let private usageLine =
-    "usage: verify_docs_snippets.py [-h] [--repository-root PATH] [--samples-root PATH]"
+    "usage: verify-docs-snippets [-h] [--repository-root PATH] [--samples-root PATH]"
 
 let private helpText =
     String.concat

@@ -315,7 +315,7 @@ type private CliOptions =
       Help: bool }
 
 let private usageLine =
-    "usage: Run-Compatibility.ps1 -PackageDirectory <dir> -OutputDirectory <dir> [-RepositoryRoot <dir>] [-RuntimeIdentifier <rid>] [-PackageFeed <feed>] [-Scenario <list>]"
+    "usage: compatibility -PackageDirectory <dir> -OutputDirectory <dir> [-RepositoryRoot <dir>] [-RuntimeIdentifier <rid>] [-PackageFeed <feed>] [-Scenario <list>]"
 
 let private helpText =
     String.concat
@@ -555,7 +555,7 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (startDirectory: string) 
     match parseArgs argv with
     | Error message ->
         stderr.WriteLine usageLine
-        stderr.WriteLine("Run-Compatibility.ps1: error: " + message)
+        stderr.WriteLine("compatibility: error: " + message)
         2
     | Ok options when options.Help ->
         stdout.WriteLine helpText
@@ -592,7 +592,7 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (startDirectory: string) 
             stderr.WriteLine usageLine
 
             stderr.WriteLine
-                "Run-Compatibility.ps1: error: the -PackageDirectory and -OutputDirectory parameters are required."
+                "compatibility: error: the -PackageDirectory and -OutputDirectory parameters are required."
 
             2
 

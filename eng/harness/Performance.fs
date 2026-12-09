@@ -694,7 +694,7 @@ type private CliOptions =
       Help: bool }
 
 let private usageLine =
-    "usage: Verify-Performance.ps1 -ReceiptDirectory <dir> [-RepositoryRoot <dir>] [-ManifestPath <path>] [-ObservationProposalPath <path>]"
+    "usage: verify-performance -ReceiptDirectory <dir> [-RepositoryRoot <dir>] [-ManifestPath <path>] [-ObservationProposalPath <path>]"
 
 let private helpText =
     String.concat
@@ -777,7 +777,7 @@ let mainWith
     match parseArgs argv with
     | Error message ->
         stderr.WriteLine usageLine
-        stderr.WriteLine("Verify-Performance.ps1: error: " + message)
+        stderr.WriteLine("verify-performance: error: " + message)
         2
     | Ok options when options.Help ->
         stdout.WriteLine helpText
@@ -799,7 +799,7 @@ let mainWith
         match receiptDirectory with
         | None ->
             stderr.WriteLine usageLine
-            stderr.WriteLine "Verify-Performance.ps1: error: the -ReceiptDirectory parameter is required."
+            stderr.WriteLine "verify-performance: error: the -ReceiptDirectory parameter is required."
             2
         | Some receiptPath ->
             let manifestPath =

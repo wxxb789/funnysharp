@@ -331,7 +331,7 @@ let private defaultOptions =
 let private usageText =
     String.concat
         "\n"
-        [ "usage: vertical_slice.py [-h] [--output DIR] [--feed DIR] [--no-pack] [--skip-tests]"
+        [ "usage: vertical-slice [-h] [--output DIR] [--feed DIR] [--no-pack] [--skip-tests]"
           "                            [--skip-measurements] [--json] [--repository-root PATH]"
           "                            [--package-feed URL]" ]
 
@@ -400,7 +400,7 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int
     match parseArgs argv with
     | Error message ->
         stderr.WriteLine usageText
-        stderr.WriteLine("vertical_slice.py: error: " + message)
+        stderr.WriteLine("vertical-slice: error: " + message)
         2
     | Ok options when options.Help ->
         stdout.WriteLine usageText

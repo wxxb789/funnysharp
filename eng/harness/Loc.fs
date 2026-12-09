@@ -258,7 +258,7 @@ let callSitesCodeDirectory () : string =
 // ---------------------------------------------------------------------------
 
 let private usageLine =
-    "usage: rawloc.py            (no arguments, resolves targets under docs/next-stage/call-sites-code)\n       loc.py <file> <method>"
+    "usage: rawloc            (no arguments, resolves targets under docs/next-stage/call-sites-code)\n       loc-extract <file> <method>"
 
 /// Dispatch mirroring the two scripts: no arguments runs the rawloc report;
 /// one or more arguments runs loc.py's `<file> <method>` extractor (extra
@@ -276,7 +276,7 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int
             stderr.WriteLine err.Message
             err.ExitCode
     | [ _ ] ->
-        stderr.WriteLine "usage: loc.py <file> <method>"
+        stderr.WriteLine "usage: loc-extract <file> <method>"
         1
     | path :: name :: _ ->
         try
