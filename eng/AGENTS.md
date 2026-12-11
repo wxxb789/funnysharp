@@ -12,6 +12,10 @@ Shipping code is C#; this F# harness is development-only.
 - `harness/ApiBaseline.fs` owns public API reflection and baseline comparison.
 - `harness/Performance.fs` checks allocation budgets; `PerformanceDocs.fs` renders tables.
 - `harness/Evaluation.fs` runs task oracles; `evaluation/` holds tasks and historical studies.
+- `harness/CheckTooling.fs` owns the `check-tooling` pipeline; `harness/CiGate.fs` owns
+  `check-ci-results` and classifies runner cancellation apart from code failures.
+- `harness/MsBuild.fs` owns the captured-build pipe guards (`-nr:false`,
+  `-p:UseSharedCompilation=false`, `MSBUILDDISABLENODEREUSE=1`).
 - Harness tests live in `../tests/FunnySharp.Harness.Tests/`.
 
 See `../docs/harness.md` for available pipelines and `../docs/release-readiness.md`
@@ -37,6 +41,8 @@ transport, frozen replay, XML identity-binding or offline packet-verification la
 
 ```bash
 dotnet fsi build.fsx -- -p verify-tooling
+dotnet fsi build.fsx -- -p check-tooling
+dotnet fsi build.fsx -- -p check-ci-results -ProductResult <result> -ToolingResult <result> -Repository <owner/repo> -RunId <id>
 dotnet fsi build.fsx -- -p verify-api-baseline
 dotnet fsi build.fsx -- -p verify-docs-snippets
 dotnet fsi build.fsx -- -p verify-performance -ReceiptDirectory <results>

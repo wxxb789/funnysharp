@@ -2,6 +2,7 @@
 #load "eng/harness/Output.fs"
 #load "eng/harness/Proc.fs"
 #load "eng/harness/Repo.fs"
+#load "eng/harness/MsBuild.fs"
 #load "eng/harness/ActionPins.fs"
 #load "eng/harness/FileSizes.fs"
 #load "eng/harness/DocsSnippets.fs"
@@ -9,6 +10,8 @@
 #load "eng/harness/Inventory.fs"
 #load "eng/harness/VerticalSlice.fs"
 #load "eng/harness/ToolingVerify.fs"
+#load "eng/harness/CheckTooling.fs"
+#load "eng/harness/CiGate.fs"
 #load "eng/harness/Performance.fs"
 #load "eng/harness/PerformanceDocs.fs"
 #load "eng/harness/Ruleset.fs"
@@ -59,6 +62,8 @@ let private commands =
       { Name = "verify-docs-snippets"; Description = "Verify documentation samples against source regions."; Options = "[--repository-root <path>] [--samples-root <path>]"; Run = DocsSnippets.main }
       { Name = "verify-api-baseline"; Description = "Verify the public API baseline."; Options = "[--repository-root <path>] [--write]"; Run = ApiBaseline.main }
       { Name = "verify-tooling"; Description = "Run the local release pre-check."; Options = "[--repository-root <path>] [--json] [--skip-docs] [--skip-format]"; Run = tooling }
+      { Name = "check-tooling"; Description = "Run the lightweight CI tooling checks."; Options = "[--repository-root <path>]"; Run = CheckTooling.main }
+      { Name = "check-ci-results"; Description = "Classify the tooling workflow's matrix and product results."; Options = "-ProductResult <result> -ToolingResult <result> [-Repository <owner/repo>] [-RunId <id>] [-JobsFile <path>]"; Run = CiGate.main }
       { Name = "generate-inventory"; Description = "Regenerate evidence inventories."; Options = "[repository-root] [baseline-root] [ref-pack-dir] [--baseline-root <path>] [--ref-pack-dir <path>] [--output-dir <path>] [--check-inputs]"; Run = Inventory.main }
       { Name = "vertical-slice"; Description = "Verify the package-only vertical slice."; Options = "[--output <path>] [--feed <path>] [--package-feed <url>] [--repository-root <path>] [--no-pack] [--skip-tests] [--skip-measurements] [--json]"; Run = VerticalSlice.main }
       { Name = "verify-performance"; Description = "Verify performance allocation budgets."; Options = "[-RepositoryRoot <path>] [-ReceiptDirectory <path>] [-ObservationProposalPath <path>] [-ManifestPath <path>]"; Run = Performance.main }

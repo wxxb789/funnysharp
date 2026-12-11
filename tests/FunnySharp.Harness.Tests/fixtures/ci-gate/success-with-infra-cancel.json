@@ -1,0 +1,61 @@
+{
+  "total_count": 4,
+  "jobs": [
+    {
+      "id": 57140221231,
+      "run_id": 16420873402,
+      "name": "tooling (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 12",
+      "steps": [
+        { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1 },
+        { "name": "Checkout", "status": "completed", "conclusion": "success", "number": 2 },
+        { "name": "Set up .NET", "status": "completed", "conclusion": "success", "number": 3 },
+        { "name": "Prepare the tooling log directory", "status": "completed", "conclusion": "success", "number": 4 },
+        { "name": "Run the tooling checks", "status": "completed", "conclusion": "success", "number": 5 },
+        { "name": "Upload tooling logs", "status": "completed", "conclusion": "success", "number": 6 },
+        { "name": "Complete job", "status": "completed", "conclusion": "success", "number": 7 }
+      ]
+    },
+    {
+      "id": 57140221288,
+      "run_id": 16420873402,
+      "name": "tooling (windows-2025)",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 4",
+      "steps": [
+        { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1 },
+        { "name": "Checkout", "status": "completed", "conclusion": "success", "number": 2 },
+        { "name": "Set up .NET", "status": "completed", "conclusion": "success", "number": 3 },
+        { "name": "Prepare the tooling log directory", "status": "completed", "conclusion": "success", "number": 4 },
+        { "name": "Run the tooling checks", "status": "completed", "conclusion": "success", "number": 5 },
+        { "name": "Upload tooling logs", "status": "completed", "conclusion": "success", "number": 6 },
+        { "name": "Complete job", "status": "completed", "conclusion": "success", "number": 7 }
+      ]
+    },
+    {
+      "id": 57140221390,
+      "run_id": 16420873402,
+      "name": "tooling (macos-15)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 57140221512,
+      "run_id": 16420873402,
+      "name": "product (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 9",
+      "steps": [
+        { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1 },
+        { "name": "Build the product solution", "status": "completed", "conclusion": "success", "number": 2 },
+        { "name": "Run the product tests", "status": "completed", "conclusion": "success", "number": 3 }
+      ]
+    }
+  ]
+}
