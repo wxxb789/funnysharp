@@ -108,7 +108,26 @@ let private requiredPackageEntries (expectedId: string) : string list =
 
 /// Validate one packed package against the two-lane contract and return the verified
 /// assembly/metadata entries. Rejects a package that drops either lane's DLL or metadata.
+let harnessEntriesInPackage (path: string) : string list =
+    use archive = ZipFile.OpenRead path
+
+    archive.Entries
+    |> Seq.map (fun entry -> entry.FullName.Replace('\\', '/'))
+    |> Seq.filter (fun name ->
+        name.StartsWith(".harness/", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("/.harness/", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith("/.harness", StringComparison.OrdinalIgnoreCase)
+        || name.Equals(".harness", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("FunnySharp.Harness", StringComparison.OrdinalIgnoreCase))
+    |> Seq.sortWith (fun left right -> String.CompareOrdinal(left, right))
+    |> Seq.toList
+
 let validatePackage (path: string) (expectedId: string) (expectedVersion: string) (coreVersion: string) : string list =
+    match harnessEntriesInPackage path with
+    | [] -> ()
+    | leaked ->
+        invalidOp (sprintf "Package '%s' contains forbidden harness entries: %s" expectedId (String.concat ", " leaked))
+
     use archive = ZipFile.OpenRead path
     let requiredEntry name =
         match archive.GetEntry name with

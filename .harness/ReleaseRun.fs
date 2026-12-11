@@ -4,7 +4,6 @@ module FunnySharp.Harness.ReleaseRun
 
 open System
 open System.Collections.Generic
-open System.Diagnostics
 open System.Globalization
 open System.IO
 open System.Net.Http
@@ -229,35 +228,8 @@ let private runChildProcess
     (extraEnvironment: Map<string, string>)
     (workingDirectory: string)
     : ProcessResult =
-    let guardedArguments = MsBuild.argumentsFor exe arguments
-    let guardedEnvironment = MsBuild.environmentFor exe arguments extraEnvironment
-    use proc = new Process()
-    let info = ProcessStartInfo exe
-    info.UseShellExecute <- false
-    info.RedirectStandardOutput <- true
-    info.RedirectStandardError <- true
-    info.WorkingDirectory <- workingDirectory
-
-    for argument in guardedArguments do
-        info.ArgumentList.Add argument
-
-    for entry in guardedEnvironment do
-        info.Environment.[entry.Key] <- entry.Value
-
-    proc.StartInfo <- info
-
-    if not (proc.Start()) then
-        raise (InvalidOperationException(sprintf "failed to start process '%s'" exe))
-
-    let stdoutTask = proc.StandardOutput.ReadToEndAsync()
-    let stderrTask = proc.StandardError.ReadToEndAsync()
-    proc.WaitForExit()
-    let stdout = stdoutTask.GetAwaiter().GetResult()
-    let stderr = stderrTask.GetAwaiter().GetResult()
-
-    { ExitCode = proc.ExitCode
-      Stdout = stdout
-      Stderr = stderr }
+    let overrides = extraEnvironment |> Map.toList |> List.map (fun (key, value) -> key, Some value)
+    runCaptureBounded (Some workingDirectory) (InheritWith overrides) (TimeSpan.FromSeconds 1800.0) exe arguments
 
 let private httpGet (url: string) : HttpResponse =
     use client = new HttpClient()
@@ -469,7 +441,10 @@ let private runRelease (stdout: TextWriter) (stderr: TextWriter) (startDirectory
             | _ ->
                 match tryFindRootFrom startDirectory with
                 | Some root -> root
-                | None -> Path.GetFullPath startDirectory
+                | None ->
+                    match tryFindRootFromHarnessLocation () with
+                    | Some root -> root
+                    | None -> canonicalPath startDirectory
 
         if not (Directory.Exists repositoryRoot) then
             raise (DirectoryNotFoundException(sprintf "RepositoryRoot was not found: '%s'." repositoryRoot))

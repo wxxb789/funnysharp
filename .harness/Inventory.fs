@@ -13,11 +13,10 @@ module FunnySharp.Harness.Inventory
 
 open System
 open System.ComponentModel
-open System.Diagnostics
 open System.IO
 open System.Text
-open System.Threading.Tasks
 open FunnySharp.Harness.Output
+open FunnySharp.Harness.Proc
 open FunnySharp.Harness.Repo
 open FunnySharp.Harness.InventorySpec
 
@@ -234,45 +233,17 @@ type CommandResult =
 
 type CommandRunner = string list -> Map<string, string> -> CommandResult
 
-let private readAllBytes (stream: Stream) : byte array =
-    use buffer = new MemoryStream()
-    stream.CopyTo buffer
-    buffer.ToArray()
-
 let private defaultRunner : CommandRunner =
     fun argv env ->
         match argv with
         | [] -> raise (InvalidOperationException "empty command")
         | exe :: arguments ->
-            let guardedArguments = MsBuild.argumentsFor exe arguments
-            let guardedEnvironment = MsBuild.environmentFor exe arguments env
-            let info = ProcessStartInfo exe
-            info.UseShellExecute <- false
-            info.RedirectStandardOutput <- true
-            info.RedirectStandardError <- true
-            info.Environment.Clear()
+            let result =
+                runCaptureBytesBounded None (ReplaceWith env) (TimeSpan.FromSeconds 600.0) exe arguments
 
-            for KeyValue(key, value) in guardedEnvironment do
-                info.Environment.[key] <- value
-
-            for argument in guardedArguments do
-                info.ArgumentList.Add argument
-
-            use proc = new Process()
-            proc.StartInfo <- info
-
-            if not (proc.Start()) then
-                raise (InvalidOperationException(sprintf "failed to start process '%s'" exe))
-
-            let stdoutTask = Task.Run(fun () -> readAllBytes proc.StandardOutput.BaseStream)
-            let stderrTask = Task.Run(fun () -> readAllBytes proc.StandardError.BaseStream)
-            proc.WaitForExit()
-            let stdout = stdoutTask.GetAwaiter().GetResult()
-            let stderr = stderrTask.GetAwaiter().GetResult()
-
-            { ExitCode = proc.ExitCode
-              Stdout = stdout
-              Stderr = stderr }
+            { ExitCode = result.RawExitCode
+              Stdout = result.RawStdout
+              Stderr = result.RawStderr }
 
 let private childEnv (env: Map<string, string>) (dotnetRoot: string) : Map<string, string> =
     let currentPath =
@@ -615,12 +586,8 @@ let private markerRelative =
 
 /// Locate the repository root the way inventory.py does: marker-verified.
 let private resolveRepositoryRoot () : Result<string, string> =
-    let start = AppContext.BaseDirectory
-
-    let candidate =
-        match tryFindRootFrom start with
-        | Some root -> Some root
-        | None -> tryFindRoot ()
+    let start = harnessLocation ()
+    let candidate = tryFindRootFromHarnessLocation ()
 
     match candidate with
     | Some root when File.Exists(Path.Combine(root, markerRelative)) -> Ok root

@@ -452,11 +452,11 @@ let private parseArgs (argv: string list) : Result<CliOptions, string> =
 
 let private resolveRepositoryRoot (options: CliOptions) : string =
     match options.RepositoryRoot with
-    | Some root -> Path.GetFullPath root
+    | Some root -> canonicalPath root
     | None ->
-        match tryFindRoot () with
+        match tryFindRootFromHarnessLocation () with
         | Some root -> root
-        | None -> Path.GetFullPath Environment.CurrentDirectory
+        | None -> canonicalPath Environment.CurrentDirectory
 
 /// Run the verifier (or the baseline writer) against the supplied writers.
 /// Returns 0 verified, 1 verification failure, 2 usage or environment failure.

@@ -785,11 +785,14 @@ let mainWith
     | Ok options ->
         let repositoryRoot =
             match options.RepositoryRoot with
-            | Some root -> Path.GetFullPath root
+            | Some root -> canonicalPath root
             | None ->
                 match tryFindRootFrom startDirectory with
                 | Some root -> root
-                | None -> Path.GetFullPath startDirectory
+                | None ->
+                    match tryFindRootFromHarnessLocation () with
+                    | Some root -> root
+                    | None -> canonicalPath startDirectory
 
         let receiptDirectory =
             match options.ReceiptDirectory with

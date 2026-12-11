@@ -144,7 +144,8 @@
       "funnysharp.harness": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[10.1.401, )"
+          "FSharp.Core": "[10.1.401, )",
+          "YamlDotNet": "[18.1.0, )"
         }
       }
     }

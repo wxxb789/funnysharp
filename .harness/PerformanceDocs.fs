@@ -377,11 +377,11 @@ let private parseArgs (argv: string list) : Result<CliOptions, string> =
 let private runCore (options: CliOptions) : Result<string, HarnessError> =
     let repositoryRoot =
         match options.RepositoryRoot with
-        | Some root -> Path.GetFullPath root
+        | Some root -> canonicalPath root
         | None ->
-            match tryFindRoot () with
+            match tryFindRootFromHarnessLocation () with
             | Some root -> root
-            | None -> Environment.CurrentDirectory
+            | None -> canonicalPath Environment.CurrentDirectory
 
     let manifestPath =
         match options.ManifestPath with

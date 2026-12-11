@@ -123,7 +123,7 @@ type PinCheckFixtureTests() =
                       [ "name: Set up uv"
                         "uses: astral-sh/setup-uv@" + setupUvSha + " # v10.1.0"
                         "with:"
-                        "\"version\": \"0.12.16\"" ] ]
+                        "  \"version\": \"0.12.16\"" ] ]
 
         let _, findings = checkFixture [ "tooling.yml", text ] true
         Assert.Equal(1, findings.Length)
@@ -138,7 +138,7 @@ type PinCheckFixtureTests() =
                       [ "name: Set up uv"
                         "uses: astral-sh/setup-uv@" + setupUvSha + " # v10.1.0"
                         "with:"
-                        "enable-cache: false" ] ]
+                        "  enable-cache: false" ] ]
 
         let scanned, findings = checkFixture [ "tooling.yml", text ] true
         Assert.Equal<string list>([ "tooling.yml" ], scanned)

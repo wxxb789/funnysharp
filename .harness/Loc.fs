@@ -249,7 +249,7 @@ let reportResult (baseDir: string) : Result<string list, HarnessError> =
 
 /// The call-sites-code directory the report's relative paths resolve against.
 let callSitesCodeDirectory () : string =
-    match tryFindRoot () with
+    match tryFindRootFromHarnessLocation () with
     | Some root -> Path.Combine(root, "docs", "next-stage", "call-sites-code")
     | None -> Environment.CurrentDirectory
 

@@ -46,6 +46,25 @@ let findViolations (allowlist: Set<string>) (files: TrackedFile seq) : TrackedFi
     |> Seq.sortBy (fun file -> file.Path)
     |> List.ofSeq
 
+/// Every path in the allowlist that no longer matches a tracked file above 1 MiB.
+let findStaleAllowlistEntries (allowlist: Set<string>) (files: TrackedFile seq) : string list =
+    let oversizedPaths =
+        files
+        |> Seq.filter (fun file -> file.Size > MaxTrackedBytes)
+        |> Seq.map (fun file -> file.Path)
+        |> Set.ofSeq
+
+    Set.difference allowlist oversizedPaths
+    |> Set.toList
+    |> List.sortWith (fun left right -> String.CompareOrdinal(left, right))
+
+let staleEntryMessage (path: string) : string =
+    sprintf
+        "%s is listed in %s but is no longer a tracked file above %d bytes; remove stale waiver entries"
+        path
+        AllowlistRelativePath
+        MaxTrackedBytes
+
 let readAllowlist (repositoryRoot: string) : Result<string, string> =
     let path = Path.Combine(repositoryRoot, AllowlistRelativePath)
 
@@ -114,7 +133,7 @@ let private helpText =
           "options:"
           "  -h, --help            show this help message and exit"
           "  --repository-root PATH"
-          "                        repository root (default: resolved from the current directory)." ]
+          "                        repository root (default: resolved from the harness location)." ]
 
 let private parseArgs (argv: string list) : Result<CliOptions, string> =
     let rec loop (options: CliOptions) (remaining: string list) =
@@ -152,7 +171,7 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int
         let repositoryRoot =
             match options.RepositoryRoot with
             | Some root -> Some(Path.GetFullPath root)
-            | None -> tryFindRoot ()
+            | None -> tryFindRootFromHarnessLocation ()
 
         match repositoryRoot with
         | None ->
@@ -166,17 +185,30 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int
             | Ok allowlistText, Ok files ->
                 let allowlist = parseAllowlist allowlistText
                 let findings = findViolations allowlist files
+                let stale = findStaleAllowlistEntries allowlist files
 
-                if not findings.IsEmpty then
+                if not findings.IsEmpty || not stale.IsEmpty then
                     for finding in findings do
                         stderr.WriteLine(violationMessage finding)
 
-                    stderr.WriteLine(
-                        sprintf
-                            "FAIL: %d tracked file(s) exceed 1 MiB outside the %d legacy allowlist entries."
-                            findings.Length
-                            allowlist.Count
-                    )
+                    for entry in stale do
+                        stderr.WriteLine(staleEntryMessage entry)
+
+                    if not findings.IsEmpty then
+                        stderr.WriteLine(
+                            sprintf
+                                "FAIL: %d tracked file(s) exceed 1 MiB outside the %d legacy allowlist entries."
+                                findings.Length
+                                allowlist.Count
+                        )
+
+                    if not stale.IsEmpty then
+                        stderr.WriteLine(
+                            sprintf
+                                "FAIL: %d stale waiver entry/entries in %s no longer match an oversized tracked file."
+                                stale.Length
+                                AllowlistRelativePath
+                        )
 
                     1
                 else

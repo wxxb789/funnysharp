@@ -2,6 +2,7 @@ module FunnySharp.Harness.Tests.CheckToolingTests
 
 open System
 open System.IO
+open System.Text.Json
 open Xunit
 open FunnySharp.Harness.Proc
 open FunnySharp.Harness.Repo
@@ -40,7 +41,12 @@ type private Fixture() =
 
 type CommandShapeTests() =
     let expectedNames =
-        [ "harness-build"; "verify-docs-snippets"; "check-action-pins"; "check-file-sizes" ]
+        [ "harness-build"
+          "verify-docs-snippets"
+          "check-action-pins"
+          "check-file-sizes"
+          "check-lockfiles"
+          "check-secrets" ]
 
     [<Fact>]
     member _.PipelineRunsTheToolingJobScopeInOrder() =
@@ -100,39 +106,85 @@ type CommandShapeTests() =
                 | ChildProcess _ -> None)
 
         Assert.Equal<string list>(
-            [ "verify-docs-snippets"; "check-action-pins"; "check-file-sizes" ],
+            [ "verify-docs-snippets"; "check-action-pins"; "check-file-sizes"; "check-lockfiles"; "check-secrets" ],
             verifierNames
         )
 
 type PipelineTests() =
+    let expectedCalls =
+        [ "harness-build"
+          "verify-docs-snippets"
+          "check-action-pins"
+          "check-file-sizes"
+          "check-lockfiles"
+          "check-secrets" ]
+
     [<Fact>]
     member _.AllChecksPassExitsZero() =
         use fixture = new Fixture()
         let code, stdout, _ = fixture.Run([], fun _ -> 0)
         Assert.Equal(0, code)
-        Assert.Equal<string list>(
-            [ "harness-build"; "verify-docs-snippets"; "check-action-pins"; "check-file-sizes" ],
-            fixture.Calls
-        )
+        Assert.Equal<string list>(expectedCalls, fixture.Calls)
 
         for name in fixture.Calls do
-            Assert.Contains("PASS " + name, stdout)
+            Assert.Contains("PASS  " + name, stdout)
 
-        Assert.Contains("check-tooling passed.", stdout)
+        Assert.Contains("Timing (slowest first):", stdout)
+        Assert.Contains("GATE: PASS", stdout)
 
     [<Fact>]
-    member _.FirstFailureStopsThePipelineAndPrintsItsTail() =
+    member _.FailureRunsRemainingChecksInDeclaredOrderAndPrintsTail() =
         use fixture = new Fixture()
 
         let code, stdout, stderr =
             fixture.Run([], fun name -> if name = "verify-docs-snippets" then 3 else 0)
 
         Assert.Equal(1, code)
-        Assert.Equal<string list>([ "harness-build"; "verify-docs-snippets" ], fixture.Calls)
-        Assert.Contains("FAIL verify-docs-snippets (exit code 3)", stdout)
-        Assert.Contains("check-tooling failed at 'verify-docs-snippets'.", stdout)
+        Assert.Equal<string list>(expectedCalls, fixture.Calls)
+        Assert.Contains("FAIL  verify-docs-snippets (exit code 3", stdout)
+        Assert.Contains("GATE: FAIL", stdout)
         Assert.Contains("--- verify-docs-snippets output (last 20 lines) ---", stderr)
         Assert.Contains("output from verify-docs-snippets", stderr)
+
+    [<Fact>]
+    member _.ListPrintsDeclaredCheckIdsWithoutRunningChecks() =
+        use fixture = new Fixture()
+        let code, stdout, _ = fixture.Run([ "--list" ], fun _ -> 0)
+        Assert.Equal(0, code)
+        Assert.Empty(fixture.Calls)
+
+        for name in expectedCalls do
+            Assert.Contains(name, stdout)
+
+    [<Fact>]
+    member _.JsonEmitsSchemaVersionOneAndPartialOptionalSkips() =
+        use fixture = new Fixture()
+
+        let code, stdout, _ =
+            fixture.Run([ "--json" ], fun name -> if name = "check-secrets" then FunnySharp.Harness.Secrets.SkipExitCode else 0)
+
+        Assert.Equal(0, code)
+        use document = JsonDocument.Parse stdout
+        let root = document.RootElement
+        Assert.Equal(1, root.GetProperty("schema_version").GetInt32())
+        Assert.True(root.GetProperty("ok").GetBoolean())
+        let partial =
+            root.GetProperty("partial").EnumerateArray()
+            |> Seq.map (fun e -> Option.ofObj (e.GetString()) |> Option.defaultValue "")
+            |> Seq.toList
+        Assert.Equal<string list>([ "check-secrets" ], partial)
+        Assert.Equal(expectedCalls.Length, root.GetProperty("checks").GetArrayLength())
+
+    [<Fact>]
+    member _.OptionalSkipEmitsPartialGateFooter() =
+        use fixture = new Fixture()
+
+        let code, stdout, _ =
+            fixture.Run([], fun name -> if name = "check-secrets" then FunnySharp.Harness.Secrets.SkipExitCode else 0)
+
+        Assert.Equal(0, code)
+        Assert.Contains("SKIP  check-secrets", stdout)
+        Assert.Contains("GATE: PASS (partial: check-secrets)", stdout)
 
     [<Fact>]
     member _.UnknownArgumentIsUsageFailure() =
@@ -161,7 +213,7 @@ type PipelineTests() =
         | Some root -> Assert.True(samePath (repositoryRoot ()) root)
         | None -> Assert.Fail "the pipeline did not resolve a repository root"
 
-        Assert.Contains("check-tooling passed.", stdout.ToString())
+        Assert.Contains("GATE: PASS", stdout.ToString())
 
     [<Fact>]
     member _.HarnessLocationResolvesTheCheckout() =

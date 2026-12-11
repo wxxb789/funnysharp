@@ -121,3 +121,27 @@ type FileSizeRuleTests() =
         let exitCode, _, stderr = runMain [ "--repository-root"; repository.Path ]
         Assert.Equal(1, exitCode)
         Assert.Contains(name, stderr)
+
+    [<Fact>]
+    member _.StaleAllowlistEntriesAreDetectedForMissingOrShrunkFiles() =
+        let allowlist = Set.ofList [ "docs/still-large.bin"; "docs/shrunk.bin"; "docs/deleted.bin" ]
+        let files: TrackedFile list =
+            [ { Path = "docs/still-large.bin"; Size = MaxTrackedBytes + 1L }
+              { Path = "docs/shrunk.bin"; Size = MaxTrackedBytes } ]
+
+        Assert.Equal<string list>([ "docs/deleted.bin"; "docs/shrunk.bin" ], findStaleAllowlistEntries allowlist files)
+
+    [<Fact>]
+    member _.RepositoryWithStaleAllowlistEntryFailsClosed() =
+        use repository = new TempDirectory()
+        initializeRepository repository.Path
+        writeAllowlist repository.Path [ "deleted-legacy.bin"; "shrunk-legacy.bin" ]
+        File.WriteAllText(Path.Combine(repository.Path, "shrunk-legacy.bin"), "now tiny")
+        runGit repository.Path [ "add"; "--all" ]
+        commitFixture repository.Path
+
+        let exitCode, _, stderr = runMain [ "--repository-root"; repository.Path ]
+        Assert.Equal(1, exitCode)
+        Assert.Contains("deleted-legacy.bin", stderr)
+        Assert.Contains("shrunk-legacy.bin", stderr)
+        Assert.Contains("stale waiver", stderr)

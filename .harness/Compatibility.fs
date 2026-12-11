@@ -9,6 +9,7 @@ open System.IO
 open System.Runtime.InteropServices
 open System.Text
 open FunnySharp.Harness.Output
+open FunnySharp.Harness.Proc
 open FunnySharp.Harness.CompatibilitySpec
 
 [<Literal>]
@@ -51,24 +52,7 @@ let mutable processRunner : string -> (string * string) list -> string list -> i
         match command with
         | [] -> invalidArg "command" "the command list must not be empty"
         | exe :: args ->
-            use proc = new Diagnostics.Process()
-            let info = Diagnostics.ProcessStartInfo exe
-            info.UseShellExecute <- false
-            info.WorkingDirectory <- workingDirectory
-
-            for arg in args do
-                info.ArgumentList.Add arg
-
-            for key, value in environment do
-                info.Environment.[key] <- value
-
-            proc.StartInfo <- info
-
-            if not (proc.Start()) then
-                failwithf "failed to start process '%s'" exe
-
-            proc.WaitForExit()
-            proc.ExitCode
+            runStreamingIn workingDirectory environment (Some(TimeSpan.FromSeconds 1800.0)) exe args
 
 // ---- small helpers ----
 
@@ -413,7 +397,7 @@ let private resolveRepositoryRoot
         match Repo.tryFindRootFrom startDirectory with
         | Some root -> Ok root
         | None ->
-            match Repo.tryFindRootFrom AppContext.BaseDirectory with
+            match Repo.tryFindRootFromHarnessLocation () with
             | Some root -> Ok root
             | None -> usageError (sprintf "could not locate '%s' above '%s'" Repo.SolutionFileName startDirectory)
 

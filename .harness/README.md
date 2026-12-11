@@ -1,66 +1,71 @@
 # .harness/ — F# development harness
 
-Development-only tooling for FunnySharp. Root `build.fsx` stays at the repository root as the
-single entrypoint; it `#load`s these modules and dispatches every pipeline:
+Development-only tooling for FunnySharp. Root `build.fsx` (<= 30 LOC) stays at the
+repository root as the thin dispatcher into the compiled harness executable:
 
 ```bash
 dotnet fsi build.fsx -- -p <pipeline> [args]
 dotnet fsi build.fsx -- --help
 ```
 
-Nothing here ships: `.harness/FunnySharp.Harness.fsproj` is a non-packable library
-(`IsPackable=false`, explicit `<Compile Include="..." />`, no default compile globs).
+Nothing here ships: `.harness/FunnySharp.Harness.fsproj` sets `IsPackable=false` with
+explicit `<Compile Include="..." />`, and `CompatibilitySpec.validatePackage` plus
+`InvocationTests` prove zero `.harness/` entries exist in packed `.nupkg` artifacts.
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
-| `*.fs` | One tool per module (`CheckTooling.fs`, `CiGate.fs`, `Performance.fs`, ...) |
-| `FunnySharp.Harness.fsproj` | Compiled library used by `tests/FunnySharp.Harness.Tests/` |
-| `packages.lock.json` | Locked restore for the harness project |
+| `Cli.fs`, `Program.fs` | Pipeline registry, argument parsing, and CLI entrypoint |
+| `Proc.fs`, `MsBuild.fs`, `Repo.fs`, `Output.fs` | Shared subprocess tree-kill, MSBuild guards, 8.3 long-path root resolution |
+| `CheckTooling.fs`, `ActionPins.fs`, `FileSizes.fs`, `LockfileHygiene.fs`, `Secrets.fs` | Lightweight CI tooling gate and repository-wide guards |
+| `Evaluation{,Common,PrepFeed,Verify,Aggregate}.fs` | Coding-evaluation subcommands split along natural seams |
+| `FunnySharp.Harness.fsproj` + `packages.lock.json` | Compiled non-packable harness binary and locked restore |
 | `release-protocol.json` | Release step order and modes read by `ReleaseProtocol.fs` |
-| `waivers/large-tracked-files.allowlist` | Exact legacy paths exempt from the 1 MiB guard |
-| `Directory.Build.props` | Imports the repository props and pins `FSharpCore` |
-
-`eng/` keeps `evaluation/`, `api-baseline/`, `performance/` and `next-stage-inventory/` because
-frozen studies, baselines and manifests stay at their historical paths.
+| `waivers/large-tracked-files.allowlist` | Exact legacy paths exempt from the 1 MiB guard (stale entries fail closed) |
 
 ## Commands
 
 ```bash
-dotnet fsi build.fsx -- -p check-tooling       # CI tooling job: harness build, docs snippets, action pins, file sizes
-dotnet fsi build.fsx -- -p verify-tooling      # contributor pre-check (restore/build/test/examples/format/docs)
-dotnet fsi build.fsx -- -p check-ci-results    # classify the matrix and product job results
-dotnet fsi build.fsx -- -p verify-api-baseline
+dotnet fsi build.fsx -- -p check-tooling [--list] [--json]  # CI tooling gate
+dotnet fsi build.fsx -- -p verify-tooling [--json]          # contributor pre-check
+dotnet fsi build.fsx -- -p check-ci-results                 # classify matrix & product jobs
+dotnet fsi build.fsx -- -p check-action-pins                # YamlDotNet SHA-pin guard
+dotnet fsi build.fsx -- -p check-file-sizes                 # 1 MiB + stale-waiver guard
+dotnet fsi build.fsx -- -p check-lockfiles                  # corporate-feed & sha1- guard
+dotnet fsi build.fsx -- -p check-secrets                    # gitleaks (.gitleaks.toml) scan
 dotnet fsi build.fsx -- -p verify-docs-snippets
-dotnet fsi build.fsx -- -p verify-performance -ReceiptDirectory <dir>
+dotnet fsi build.fsx -- -p verify-api-baseline
 dotnet fsi build.fsx -- -p release -AttemptId <id> [-SkipBenchmarks]
-dotnet test tests/FunnySharp.Harness.Tests/FunnySharp.Harness.Tests.fsproj
+dotnet test --project tests/FunnySharp.Harness.Tests/FunnySharp.Harness.Tests.fsproj
 ```
 
-Pipelines locate the repository root from the harness/assembly location or the current directory;
-run inside a checkout. `--repository-root` (or `-RepositoryRoot`) overrides detection on pipelines
-that accept it.
+Root resolution starts from `__SOURCE_DIRECTORY__` / harness location with Windows 8.3
+short-path expansion (`GetLongPathNameW`), so pipelines work from root, subdirs, or `$TEMP`.
 
 ## Statuses and waivers
 
-- `check-tooling` stops at the first failing check, prints `PASS <id>` / `FAIL <id>` lines and
-  exits `0` (pass), `1` (check failure) or `2` (usage/environment failure).
-- Missing prerequisites fail with an error and a non-zero exit; checks never silently skip.
-- Waivers are committed exceptions only: `waivers/large-tracked-files.allowlist` lists exact legacy
-  paths above the 1 MiB guard. Review the list when a listed file is deleted.
+- `check-tooling` runs all checks in declared order, prints slowest-first timings, supports
+  `--list` and `--json` (`schema_version: 1`), and ends with `GATE: PASS`,
+  `GATE: PASS (partial: ...)` or `GATE: FAIL`. Exit codes: `0` pass, `1` failure, `2` usage/setup.
+- `check-secrets` requires committed `.gitleaks.toml` (fail closed if missing), returns
+  `SKIP` locally when `gitleaks` is absent from `PATH`, and `FAIL` when `CI=true`.
+- `waivers/large-tracked-files.allowlist` fails closed on both unlisted oversized files and
+  stale entries that no longer match an oversized tracked file.
 
 ## CI wiring
 
 - `.github/workflows/tooling.yml` calls `-p check-tooling` on the OS matrix and
-  `-p check-ci-results` in the aggregate `tooling-gate`; it never restates individual checks.
-- `.github/workflows/release.yml` is manual dispatch only and calls `-p release`.
-- Harness self-tests run in the `product` job's solution test run.
+  `-p check-ci-results` in `tooling-gate`; `ToolingWorkflowParityTests` validates both
+  `tooling.yml` and `release.yml` via `YamlDotNet` (incl. 100% SHA-pinned `uses:`).
+- `.github/workflows/release.yml` is `workflow_dispatch` only and calls `-p release` and
+  `-p compatibility`. Harness self-tests run in the `product` job's solution test run.
 
 ## Platform limits
 
-- Windows captured builds pass `-nr:false` and `-p:UseSharedCompilation=false`; children run as
-  argv arrays (never a shell) and executables resolve through `PATHEXT`.
+- Captured and streaming `dotnet` builds pass MSBuild node-reuse guards (`-nr:false` on
+  build/publish/pack, `-p:UseSharedCompilation=false`, `MSBUILDDISABLENODEREUSE=1`),
+  `CreateNoWindow = true`, and bounded timeouts with process-tree `Kill(true)`.
 - Timing is directional until a fixed-hardware runner exists; allocation budgets still block.
-- Historical evidence under `docs/evidence/`, `docs/goals/archive/`, `docs/plans/` and
-  `eng/evaluation/` is read-only and may mention the retired `eng/harness/` path.
+- Historical evidence under `docs/{audits,reviews,release-evidence,performance-evidence,next-stage}/`
+  and `eng/evaluation/{results,studies}/` is frozen read-only provenance.
