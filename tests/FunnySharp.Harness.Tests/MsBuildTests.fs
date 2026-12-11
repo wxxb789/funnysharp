@@ -1,5 +1,7 @@
 module FunnySharp.Harness.Tests.MsBuildTests
 
+open System
+open System.IO
 open Xunit
 open FunnySharp.Harness.MsBuild
 
@@ -16,7 +18,10 @@ type MsBuildGuardTests() =
 
     [<Fact>]
     member _.ResolvedDotnetExecutableStillCarriesGuards() =
-        let arguments = argumentsFor @"C:\Program Files\dotnet\dotnet.exe" [ "build"; "FunnySharp.slnx" ]
+        let executable =
+            Path.Combine("Program Files", "dotnet", if OperatingSystem.IsWindows() then "dotnet.exe" else "dotnet")
+
+        let arguments = argumentsFor executable [ "build"; "FunnySharp.slnx" ]
         Assert.Equal<string list>([ "build"; NodeReuseArgument; SharedCompilationArgument; "FunnySharp.slnx" ], arguments)
 
     [<Theory>]
