@@ -22,12 +22,11 @@ let childEnvironment (repositoryRoot: string) : (string * string) list =
 
 /// The process runner. Tests replace this to inject canned dotnet output.
 let mutable childRunner : string -> (string * string) list -> string list -> ProcessResult =
-    fun workingDirectory environment command ->
-        EvaluationCommon.childRunner workingDirectory environment command
+    EvaluationCommon.childRunner
 
 /// Monotonic clock in seconds. Tests replace this to make buildSeconds deterministic.
 let mutable clock : unit -> float =
-    fun () -> EvaluationCommon.clock ()
+    EvaluationCommon.clock
 
 type private Command =
     | PrepFeed

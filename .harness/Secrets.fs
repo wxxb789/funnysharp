@@ -6,6 +6,7 @@ module FunnySharp.Harness.Secrets
 
 open System
 open System.IO
+open System.Runtime.InteropServices
 open System.Text.Json
 open FunnySharp.Harness.Output
 open FunnySharp.Harness.Proc
@@ -27,6 +28,123 @@ type CommandRunner = string -> string -> string list -> ProcessResult
 
 let private defaultRunner (workingDirectory: string) (exe: string) (args: string list) : ProcessResult =
     runCaptureBounded (Some workingDirectory) (InheritWith []) (TimeSpan.FromSeconds 300.0) exe args
+
+[<DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)>]
+extern bool private CreateHardLinkW(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes)
+
+[<DllImport("libc", SetLastError = true)>]
+extern int private link(string oldpath, string newpath)
+
+let private tryHardLink (source: string) (destination: string) : bool =
+    try
+        if OperatingSystem.IsWindows() then
+            CreateHardLinkW(destination, source, IntPtr.Zero)
+        else
+            link(source, destination) = 0
+    with _ ->
+        false
+
+let private pathWithinRoot (root: string) (candidate: string) : bool =
+    let comparison =
+        if OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() then
+            StringComparison.OrdinalIgnoreCase
+        else
+            StringComparison.Ordinal
+
+    let rootWithSep =
+        if root.EndsWith(string Path.DirectorySeparatorChar) then root
+        else root + string Path.DirectorySeparatorChar
+
+    String.Equals(candidate, root, comparison)
+    || candidate.StartsWith(rootWithSep, comparison)
+
+let private isReparseOrSymlink (path: string) : bool =
+    try
+        let info = FileInfo path
+        if not (isNull info.LinkTarget) then
+            true
+        elif info.Exists || Directory.Exists path then
+            let attrs = File.GetAttributes path
+            attrs.HasFlag FileAttributes.ReparsePoint
+        else
+            false
+    with _ ->
+        false
+
+let private hasSymlinkAncestor (root: string) (relativePath: string) : bool =
+    let segments = relativePath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
+    let mutable current = root
+    let mutable found = false
+
+    for segment in segments do
+        if not found then
+            current <- Path.Combine(current, segment)
+
+            if isReparseOrSymlink current then
+                found <- true
+
+    found
+
+/// Stage tracked + untracked-non-ignored regular files from `root` into `stageRoot`,
+/// rejecting any symlink/reparse point or path escaping `root`.
+let stageWorkingTree (root: string) (stageRoot: string) (relativePaths: string list) : Result<int, string> =
+    let canonicalRoot = canonicalPath root
+    Directory.CreateDirectory stageRoot |> ignore
+    let mutable staged = 0
+    let mutable error: string option = None
+
+    for rawRelative in relativePaths do
+        if error.IsNone then
+            let normalized = rawRelative.Replace('\\', '/')
+
+            if
+                String.IsNullOrWhiteSpace normalized
+                || Path.IsPathRooted normalized
+                || normalized.Split('/') |> Array.exists (fun seg -> seg = "..")
+            then
+                error <- Some(sprintf "refusing unsafe relative path '%s' escaping repository root" rawRelative)
+            else
+                let candidate = Path.GetFullPath(Path.Combine(canonicalRoot, normalized))
+
+                if not (pathWithinRoot canonicalRoot candidate) then
+                    error <- Some(sprintf "refusing path '%s' escaping repository root" rawRelative)
+                elif hasSymlinkAncestor canonicalRoot normalized then
+                    // Verify whether a symlink/reparse point escapes the repository root.
+                    let targetPath =
+                        try
+                            match File.ResolveLinkTarget(candidate, true) with
+                            | null -> candidate
+                            | resolved -> canonicalPath resolved.FullName
+                        with _ ->
+                            candidate
+
+                    if not (pathWithinRoot canonicalRoot targetPath) then
+                        error <- Some(sprintf "refusing symlink/reparse point '%s' escaping repository root" rawRelative)
+                    // Symlinks inside the repository are never dereferenced into staged regular files.
+                elif File.Exists candidate then
+                    let canonicalSource = canonicalPath candidate
+
+                    if not (pathWithinRoot canonicalRoot canonicalSource) then
+                        error <- Some(sprintf "refusing path '%s' resolving outside repository root" rawRelative)
+                    else
+                        let destination = Path.GetFullPath(Path.Combine(stageRoot, normalized))
+
+                        if not (pathWithinRoot stageRoot destination) then
+                            error <- Some(sprintf "refusing staged destination '%s' escaping staging directory" rawRelative)
+                        else
+                            match Path.GetDirectoryName destination with
+                            | null -> ()
+                            | dir -> Directory.CreateDirectory dir |> ignore
+
+                            if not (tryHardLink canonicalSource destination) then
+                                File.Copy(canonicalSource, destination, true)
+
+                            staged <- staged + 1
+
+    match error with
+    | Some message -> Error message
+    | None when staged = 0 -> Error "no tracked or non-ignored files found to stage"
+    | None -> Ok staged
 
 let private isCi (env: Map<string, string>) : bool =
     match Map.tryFind "CI" env with
@@ -66,11 +184,10 @@ let private parseLeakLines (reportPath: string) : string list option =
     with _ ->
         None
 
-/// Stage tracked + untracked-non-ignored files that are not excluded by .gitignore,
-/// then run `gitleaks dir` with the committed `.gitleaks.toml`.
-/// Note: gitleaks `dir` honours `.gitignore` automatically when run on a git worktree
-/// or directory, so scanning the repository root directly covers tracked + untracked
-/// non-ignored files without copying 700 MB of historical archives.
+/// Enumerate tracked + untracked-non-ignored files via
+/// `git ls-files -z --cached --others --exclude-standard`, stage regular files
+/// into a temporary directory (rejecting symlink/reparse escapes and 0-file runs),
+/// and run `gitleaks dir` on the staged directory with `-v --redact=100`.
 let runScan
     (repositoryRoot: string)
     (env: Map<string, string>)
@@ -90,58 +207,67 @@ let runScan
             else
                 Skip "gitleaks not found on PATH; install it or run with CI=true to require it"
         | Some executable ->
-            // Verify the working tree has at least one tracked/non-ignored file (no empty instrument).
-            let listed = runner root "git" [ "ls-files"; "-co"; "--exclude-standard" ]
+            let listed = runner root "git" [ "ls-files"; "-z"; "--cached"; "--others"; "--exclude-standard" ]
 
             if listed.ExitCode <> 0 then
                 Fail(sprintf "git ls-files failed (exit %d)" listed.ExitCode, List.ofArray (splitLines listed.Stderr))
-            elif String.IsNullOrWhiteSpace listed.Stdout then
-                Fail("no tracked or non-ignored files found to scan", [])
             else
-                let tempDir = Path.Combine(Path.GetTempPath(), "funnysharp-gitleaks-" + Guid.NewGuid().ToString("N"))
-                Directory.CreateDirectory tempDir |> ignore
+                let relativePaths =
+                    listed.Stdout.Split([| '\000' |], StringSplitOptions.RemoveEmptyEntries)
+                    |> Array.toList
 
-                try
-                    let reportPath = Path.Combine(tempDir, "report.json")
+                if relativePaths.IsEmpty then
+                    Fail("no tracked or non-ignored files found to scan", [])
+                else
+                    let tempDir = Path.Combine(Path.GetTempPath(), "funnysharp-gitleaks-" + Guid.NewGuid().ToString("N"))
+                    let stageDir = Path.Combine(tempDir, "tree")
+                    Directory.CreateDirectory stageDir |> ignore
 
-                    let args =
-                        [ "dir"
-                          "."
-                          "--config"
-                          configPath
-                          "--no-banner"
-                          "--redact"
-                          "--exit-code"
-                          "1"
-                          "--report-format"
-                          "json"
-                          "--report-path"
-                          reportPath ]
-
-                    let outcome = runner root executable args
-
-                    if outcome.ExitCode = 0 then
-                        Pass "gitleaks: no leaks found"
-                    elif outcome.ExitCode = 1 then
-                        match parseLeakLines reportPath with
-                        | None -> Fail("gitleaks reported leaks but its JSON report was unreadable", [])
-                        | Some [] -> Fail("gitleaks exited 1 but its JSON report contains no findings", [])
-                        | Some leaks ->
-                            Fail(sprintf "gitleaks: %d leak(s) found" leaks.Length, leaks |> List.truncate 25)
-                    else
-                        let tail =
-                            splitLines (outcome.Stdout + "\n" + outcome.Stderr)
-                            |> Array.filter (fun l -> not (String.IsNullOrWhiteSpace l))
-                            |> Array.toList
-                            |> List.truncate 20
-
-                        Fail(sprintf "gitleaks failed to run (exit %d)" outcome.ExitCode, tail)
-                finally
                     try
-                        if Directory.Exists tempDir then
-                            Directory.Delete(tempDir, true)
-                    with _ ->
-                        ()
+                        match stageWorkingTree root stageDir relativePaths with
+                        | Error reason -> Fail(reason, [])
+                        | Ok _ ->
+                            let reportPath = Path.Combine(tempDir, "report.json")
+
+                            let args =
+                                [ "dir"
+                                  "."
+                                  "--config"
+                                  configPath
+                                  "--no-banner"
+                                  "-v"
+                                  "--redact=100"
+                                  "--exit-code"
+                                  "1"
+                                  "--report-format"
+                                  "json"
+                                  "--report-path"
+                                  reportPath ]
+
+                            let outcome = runner stageDir executable args
+
+                            if outcome.ExitCode = 0 then
+                                Pass "gitleaks: no leaks found"
+                            elif outcome.ExitCode = 1 then
+                                match parseLeakLines reportPath with
+                                | None -> Fail("gitleaks reported leaks but its JSON report was unreadable", [])
+                                | Some [] -> Fail("gitleaks exited 1 but its JSON report contains no findings", [])
+                                | Some leaks ->
+                                    Fail(sprintf "gitleaks: %d leak(s) found" leaks.Length, leaks |> List.truncate 25)
+                            else
+                                let tail =
+                                    splitLines (outcome.Stdout + "\n" + outcome.Stderr)
+                                    |> Array.filter (fun l -> not (String.IsNullOrWhiteSpace l))
+                                    |> Array.toList
+                                    |> List.truncate 20
+
+                                Fail(sprintf "gitleaks failed to run (exit %d)" outcome.ExitCode, tail)
+                    finally
+                        try
+                            if Directory.Exists tempDir then
+                                Directory.Delete(tempDir, true)
+                        with _ ->
+                            ()
 
 type private CliOptions =
     { RepositoryRoot: string option

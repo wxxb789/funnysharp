@@ -4,6 +4,7 @@ module FunnySharp.Harness.Tests.InvocationTests
 // packaging exclusion (.nupkg), lockfile hygiene, and gitleaks secret scanning.
 
 open System
+open System.Diagnostics
 open System.IO
 open System.IO.Compression
 open System.Runtime.InteropServices
@@ -130,10 +131,50 @@ type LockfileHygieneTests() =
                 "\n"
                 [ "source = \"https://packagefeedproxy.microsoft.io/pypi/simple/\""
                   "url = \"https://ms-feed.pkgs.visualstudio.com/abc\""
+                  "url = \"https://contoso.visualstudio.com/DefaultCollection/_packaging/feed/nuget/v3/index.json\""
+                  "url = \"https://pkgs.dev.azure.com/org/_packaging/feed/nuget/v3/index.json\""
+                  "url = \"https://artifacts.dev.azure.com/org/feed\""
+                  "url = \"https://dev.azure.com/org/proj/_packaging/feed/nuget/v3/index.json\""
+                  "url = \"https://internal.microsoft.io/feed\""
                   "\"integrity\": \"sha1-abcdefghijklmnop==\"" ]
 
         let findings = LockfileHygiene.scanText "packages.lock.json" dirty
-        Assert.Equal(4, findings.Length)
+        Assert.True(findings.Length >= 8, sprintf "expected findings across all corporate hosts + sha1, got %d" findings.Length)
+        Assert.Contains(findings, fun f -> f.Match.Contains("visualstudio.com"))
+        Assert.Contains(findings, fun f -> f.Match.Contains("pkgs.dev.azure.com"))
+        Assert.Contains(findings, fun f -> f.Match.Contains("artifacts.dev.azure.com"))
+        Assert.Contains(findings, fun f -> f.Match.Contains("dev.azure.com"))
+        Assert.Contains(findings, fun f -> f.Match.Contains("packagefeedproxy"))
+        Assert.Contains(findings, fun f -> f.Match.Contains("microsoft.io"))
+        Assert.Contains(findings, fun f -> f.Match.Contains("sha1-"))
+
+    [<Fact>]
+    member _.NuGetConfigAndBunLockFixturesFailClosedOnCorporateFeeds() =
+        Assert.True(LockfileHygiene.isLockfilePath "NuGet.config")
+        Assert.True(LockfileHygiene.isLockfilePath "sub/NuGet.Config")
+        Assert.True(LockfileHygiene.isLockfilePath "bun.lock")
+
+        use temp = new TempDirectory()
+        let git args = runCaptureBounded (Some temp.Path) (InheritWith []) (TimeSpan.FromSeconds 30.0) "git" args
+        Assert.Equal(0, (git [ "init"; "-q" ]).ExitCode)
+        File.WriteAllText(
+            Path.Combine(temp.Path, "NuGet.config"),
+            "<configuration><packageSources><add key=\"corp\" value=\"https://pkgs.dev.azure.com/org/_packaging/feed/nuget/v3/index.json\" /></packageSources></configuration>\n"
+        )
+        File.WriteAllText(
+            Path.Combine(temp.Path, "bun.lock"),
+            "\"integrity\": \"sha1-deadbeef12345678\"\n"
+        )
+
+        use stdout = new StringWriter()
+        use stderr = new StringWriter()
+        let code = LockfileHygiene.mainWith stdout stderr [ "--repository-root"; temp.Path ]
+        Assert.Equal(1, code)
+        let err = stderr.ToString()
+        Assert.Contains("NuGet.config:1:", err)
+        Assert.Contains("pkgs.dev.azure.com", err)
+        Assert.Contains("bun.lock:1:", err)
+        Assert.Contains("sha1-", err)
 
     [<Fact>]
     member _.RepositoryLockfilesAreClean() =
@@ -168,3 +209,145 @@ type SecretsScanTests() =
     [<Fact>]
     member _.CommittedGitleaksConfigExistsAtRepositoryRoot() =
         Assert.True(File.Exists(Path.Combine(repositoryRoot (), Secrets.ConfigFileName)))
+
+    [<Fact>]
+    member _.StageWorkingTreeRejectsEscapingRelativePathsAndEmptyFileLists() =
+        use temp = new TempDirectory()
+        let stageDir = Path.Combine(temp.Path, "stage")
+
+        match Secrets.stageWorkingTree temp.Path stageDir [ "../escape.txt" ] with
+        | Error message -> Assert.Contains("escaping", message)
+        | Ok count -> Assert.Fail(sprintf "expected rejection of traversal path, staged %d" count)
+
+        match Secrets.stageWorkingTree temp.Path stageDir [ "missing-only.txt" ] with
+        | Error message -> Assert.Contains("no tracked or non-ignored files", message)
+        | Ok count -> Assert.Fail(sprintf "expected failure on 0 staged files, staged %d" count)
+
+    [<Fact>]
+    member _.StageWorkingTreeRejectsSymlinkEscapingRepositoryRoot() =
+        use outside = new TempDirectory()
+        use repo = new TempDirectory()
+        let secretOutside = Path.Combine(outside.Path, "outside.txt")
+        File.WriteAllText(secretOutside, "outside content\n")
+        let linkPath = Path.Combine(repo.Path, "escape-link.txt")
+
+        let createdLink =
+            try
+                File.CreateSymbolicLink(linkPath, secretOutside) |> ignore
+                true
+            with
+            | :? UnauthorizedAccessException
+            | :? IOException -> false
+
+        if createdLink then
+            let stageDir = Path.Combine(repo.Path, "stage")
+
+            match Secrets.stageWorkingTree repo.Path stageDir [ "escape-link.txt" ] with
+            | Error message -> Assert.Contains("escaping", message)
+            | Ok count -> Assert.Fail(sprintf "expected symlink escape rejection, staged %d" count)
+
+    [<Fact>]
+    member _.RealStagingCatchesSyntheticSecretAndIgnoresGitignoredSecret() =
+        let env = environmentMap ()
+
+        match findExecutable "gitleaks" env with
+        | None -> ()
+        | Some _ ->
+            use temp = new TempDirectory()
+            let git args = runCaptureBounded (Some temp.Path) (InheritWith []) (TimeSpan.FromSeconds 30.0) "git" args
+            Assert.Equal(0, (git [ "init"; "-q" ]).ExitCode)
+            File.WriteAllText(Path.Combine(temp.Path, Secrets.ConfigFileName), "[extend]\nuseDefault = true\n")
+            File.WriteAllText(Path.Combine(temp.Path, ".gitignore"), "ignored.txt\n")
+            File.WriteAllText(Path.Combine(temp.Path, "clean.txt"), "hello world\n")
+            // Construct a synthetic high-entropy GitHub PAT dynamically so this test file never triggers gitleaks.
+            let syntheticSecret = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+            File.WriteAllText(Path.Combine(temp.Path, "ignored.txt"), "token = " + syntheticSecret + "\n")
+            Assert.Equal(0, (git [ "add"; ".gitleaks.toml"; ".gitignore"; "clean.txt" ]).ExitCode)
+
+            let runReal cwd exe args =
+                runCaptureBounded (Some cwd) (InheritWith []) (TimeSpan.FromSeconds 60.0) exe args
+
+            // Ignored file contains a secret, but staged working tree omits it -> must PASS.
+            match Secrets.runScan temp.Path env (findExecutable "gitleaks") runReal with
+            | Secrets.Pass _ -> ()
+            | other -> Assert.Fail(sprintf "expected Pass when secret is only in gitignored file, got %A" other)
+
+            // Untracked non-ignored file contains a synthetic secret -> must FAIL closed and emit redacted finding.
+            File.WriteAllText(Path.Combine(temp.Path, "leaked.txt"), "token = " + syntheticSecret + "\n")
+
+            match Secrets.runScan temp.Path env (findExecutable "gitleaks") runReal with
+            | Secrets.Fail(detail, lines) ->
+                Assert.Contains("leak", detail)
+                Assert.True(lines |> List.exists (fun l -> l.Contains("leaked.txt")), sprintf "expected leaked.txt in findings: %A" lines)
+                Assert.False(lines |> List.exists (fun l -> l.Contains(syntheticSecret)), "secret value must never appear unredacted")
+            | other -> Assert.Fail(sprintf "expected Fail on untracked synthetic secret, got %A" other)
+
+type ProcGuardsTests() =
+    [<Fact>]
+    member _.TimeoutKillsProcessTreeAndReturnsTimeoutExitCode() =
+        use temp = new TempDirectory()
+        let pidFile = Path.Combine(temp.Path, "grandchild.pid")
+
+        let exe, args =
+            if OperatingSystem.IsWindows() then
+                "powershell",
+                [ "-NoProfile"
+                  "-Command"
+                  sprintf
+                      "$p = Start-Process -FilePath powershell -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 60' -PassThru -WindowStyle Hidden; Set-Content -Path '%s' -Value $p.Id; Start-Sleep -Seconds 60"
+                      (pidFile.Replace("'", "''")) ]
+            else
+                "sh",
+                [ "-c"
+                  sprintf "sleep 60 & echo $! > '%s'; wait" (pidFile.Replace("'", "'\\''")) ]
+
+        let result = runCaptureBounded (Some temp.Path) (InheritWith []) (TimeSpan.FromSeconds 2.0) exe args
+        Assert.Equal(TimeoutExitCode, result.ExitCode)
+        Assert.Contains("timed out", result.Stderr)
+
+        if File.Exists pidFile then
+            let mutable pid = 0
+
+            if Int32.TryParse((File.ReadAllText pidFile).Trim(), &pid) && pid > 0 then
+                // Give the OS a brief moment to reap the killed grandchild.
+                let mutable alive = true
+                let deadline = DateTime.UtcNow.AddSeconds 3.0
+
+                while alive && DateTime.UtcNow < deadline do
+                    try
+                        use p = Process.GetProcessById pid
+                        alive <- not p.HasExited
+                    with _ ->
+                        alive <- false
+
+                    if alive then Threading.Thread.Sleep 50
+
+                Assert.False(alive, sprintf "grandchild PID %d survived timeout tree-kill" pid)
+
+    [<Fact>]
+    member _.BoundedCaptureCapsRunawayOutputWithHeadTailElision() =
+        use temp = new TempDirectory()
+        let bigFile = Path.Combine(temp.Path, "big.txt")
+        File.WriteAllText(bigFile, "HEAD" + String('x', 8000) + "TAIL\n")
+
+        let exe, args =
+            if OperatingSystem.IsWindows() then
+                "cmd.exe", [ "/c"; "type"; bigFile ]
+            else
+                "cat", [ bigFile ]
+
+        let result = runCaptureWithLimit None (InheritWith []) (TimeSpan.FromSeconds 15.0) 512 exe args
+        Assert.Equal(0, result.ExitCode)
+        Assert.Contains("HEAD", result.Stdout)
+        Assert.Contains("TAIL", result.Stdout)
+        Assert.Contains("elided", result.Stdout)
+        Assert.True(result.Stdout.Length < 1024, sprintf "expected bounded stdout < 1024 chars, got %d" result.Stdout.Length)
+    [<Fact>]
+    member _.ToolingWorkflowProvisionsGitleaksViaLocalCompositeAction() =
+        let workflow = File.ReadAllText(Path.Combine(repositoryRoot (), ".github", "workflows", "tooling.yml"))
+        Assert.Contains("uses: ./.github/actions/install-gitleaks", workflow)
+        let actionPath = Path.Combine(repositoryRoot (), ".github", "actions", "install-gitleaks", "action.yml")
+        Assert.True(File.Exists actionPath, "missing .github/actions/install-gitleaks/action.yml")
+        let actionText = File.ReadAllText actionPath
+        Assert.Contains("sha256", actionText.ToLowerInvariant())
+        Assert.Contains("/c/Windows/System32/tar.exe", actionText)

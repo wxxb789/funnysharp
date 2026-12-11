@@ -1,15 +1,12 @@
 using System.Collections.Generic;
-using System.Reflection;
-using System.Threading.Tasks.Sources;
+using static FunnySharp.Tests.KeyedConcurrencyTestSupport;
 
 namespace FunnySharp.Tests;
 
 #pragma warning disable xUnit1051
 
-public sealed partial class KeyedConcurrencyTests
+public sealed class KeyedConcurrencyTests
 {
-    private static readonly TimeSpan GateTimeout = TimeSpan.FromSeconds(5);
-
     [Fact]
     public void RejectsInvalidArgumentsEagerly()
     {

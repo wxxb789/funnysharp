@@ -1,5 +1,3 @@
-// Thin dispatcher: compiles and runs .harness/FunnySharp.Harness.fsproj so FSI never
-// cold-compiles 25+ modules on every invocation. Root resolves from __SOURCE_DIRECTORY__.
 open System
 open System.Diagnostics
 open System.IO
@@ -18,10 +16,13 @@ let private runDotnet (args: string list) =
     proc.ExitCode
 
 let private ensureBuilt () =
-    let sources = Directory.GetFiles(Path.Combine(root, ".harness"), "*.fs")
-    let projectTime = File.GetLastWriteTimeUtc project
-    let latestSource = sources |> Array.map File.GetLastWriteTimeUtc |> Array.fold max projectTime
-    if File.Exists dll && File.GetLastWriteTimeUtc dll >= latestSource then 0
+    let inputs =
+        [| yield! Directory.GetFiles(Path.Combine(root, ".harness"), "*.fs")
+           yield! Directory.GetFiles(Path.Combine(root, ".harness"), "*.fsproj")
+           for f in [ ".harness/packages.lock.json"; "Directory.Build.props"; "global.json" ] do
+               let p = Path.Combine(root, f) in if File.Exists p then yield p |]
+    let latestInput = inputs |> Array.map File.GetLastWriteTimeUtc |> Array.fold max DateTime.MinValue
+    if File.Exists dll && File.GetLastWriteTimeUtc dll > latestInput then 0
     else runDotnet [ "build"; "-nr:false"; "-p:UseSharedCompilation=false"; project; "-p:RestoreLockedMode=true"; "--nologo"; "-v"; "quiet" ]
 
 let private argv = fsi.CommandLineArgs |> Array.skip 1 |> Array.toList

@@ -18,6 +18,10 @@ open FunnySharp.Harness.Output
 let private defaultCaptureTimeout = TimeSpan.FromSeconds 600.0
 let private pipeDrainTimeout = TimeSpan.FromSeconds 5.0
 
+/// Maximum number of bytes retained per captured stream before head+tail elision.
+[<Literal>]
+let DefaultMaxCaptureBytes = 4 * 1024 * 1024
+
 /// Exit code reported when a bounded child exceeds its timeout.
 [<Literal>]
 let TimeoutExitCode = 124
@@ -165,12 +169,95 @@ let private drainBounded (fallback: 'T) (task: Task<'T>) : 'T =
     with _ ->
         fallback
 
-/// Run a child process with stdout/stderr captured, explicit environment mode,
-/// MSBuild guards, and a hard timeout that kills the entire process tree.
-let runCaptureBounded
+/// Read an entire stream to EOF without deadlocking the child, retaining at most
+/// `maxBytes` (split head + tail with an elision notice when exceeded).
+let private readBoundedBytes (maxBytes: int) (stream: Stream) : byte array * bool =
+    let limit = max 64 maxBytes
+    let headLimit = limit / 2
+    let tailLimit = limit - headLimit
+    use headBuffer = new MemoryStream()
+    let tailRing = Array.zeroCreate<byte> tailLimit
+    let mutable tailPos = 0
+    let mutable tailFilled = 0
+    let mutable totalRead = 0L
+    let mutable truncated = false
+    let chunk = Array.zeroCreate<byte> 16384
+    let mutable reading = true
+
+    while reading do
+        let n = stream.Read(chunk, 0, chunk.Length)
+
+        if n <= 0 then
+            reading <- false
+        else
+            totalRead <- totalRead + int64 n
+            let mutable offset = 0
+
+            if not truncated then
+                let remainingHead = headLimit - int headBuffer.Length
+
+                if remainingHead > 0 then
+                    let takeHead = min remainingHead n
+                    headBuffer.Write(chunk, 0, takeHead)
+                    offset <- takeHead
+
+                if offset < n then
+                    if totalRead > int64 limit then
+                        truncated <- true
+
+                    for i = offset to n - 1 do
+                        tailRing.[tailPos] <- chunk.[i]
+                        tailPos <- (tailPos + 1) % tailLimit
+                        if tailFilled < tailLimit then tailFilled <- tailFilled + 1
+            else
+                for i = 0 to n - 1 do
+                    tailRing.[tailPos] <- chunk.[i]
+                    tailPos <- (tailPos + 1) % tailLimit
+                    if tailFilled < tailLimit then tailFilled <- tailFilled + 1
+
+    if not truncated then
+        let result = Array.zeroCreate<byte> (int headBuffer.Length + tailFilled)
+        let headBytes = headBuffer.ToArray()
+        Buffer.BlockCopy(headBytes, 0, result, 0, headBytes.Length)
+
+        if tailFilled > 0 then
+            let start = (tailPos - tailFilled + tailLimit) % tailLimit
+            let firstPart = min tailFilled (tailLimit - start)
+            Buffer.BlockCopy(tailRing, start, result, headBytes.Length, firstPart)
+            let secondPart = tailFilled - firstPart
+
+            if secondPart > 0 then
+                Buffer.BlockCopy(tailRing, 0, result, headBytes.Length + firstPart, secondPart)
+
+        result, false
+    else
+        let elided = totalRead - int64 headBuffer.Length - int64 tailFilled
+        let marker = Encoding.UTF8.GetBytes(sprintf "\n... [elided %d bytes; output exceeded %d byte cap] ...\n" elided limit)
+        let headBytes = headBuffer.ToArray()
+        let result = Array.zeroCreate<byte> (headBytes.Length + marker.Length + tailFilled)
+        Buffer.BlockCopy(headBytes, 0, result, 0, headBytes.Length)
+        Buffer.BlockCopy(marker, 0, result, headBytes.Length, marker.Length)
+        let start = (tailPos - tailFilled + tailLimit) % tailLimit
+        let firstPart = min tailFilled (tailLimit - start)
+        Buffer.BlockCopy(tailRing, start, result, headBytes.Length + marker.Length, firstPart)
+        let secondPart = tailFilled - firstPart
+
+        if secondPart > 0 then
+            Buffer.BlockCopy(tailRing, 0, result, headBytes.Length + marker.Length + firstPart, secondPart)
+
+        result, true
+
+let private readBoundedText (maxBytes: int) (stream: Stream) : string =
+    let bytes, _ = readBoundedBytes maxBytes stream
+    Encoding.UTF8.GetString(bytes)
+
+/// Run a child process with stdout/stderr captured up to `maxCaptureBytes` per stream,
+/// explicit environment mode, MSBuild guards, and a hard timeout that kills the entire process tree.
+let runCaptureWithLimit
     (workingDirectory: string option)
     (envMode: EnvironmentMode)
     (timeout: TimeSpan)
+    (maxCaptureBytes: int)
     (exe: string)
     (args: string list)
     : ProcessResult =
@@ -180,8 +267,8 @@ let runCaptureBounded
     if not (proc.Start()) then
         invalidOp (sprintf "failed to start process '%s'" exe)
 
-    let stdoutTask = proc.StandardOutput.ReadToEndAsync()
-    let stderrTask = proc.StandardError.ReadToEndAsync()
+    let stdoutTask = Task.Run(fun () -> readBoundedText maxCaptureBytes proc.StandardOutput.BaseStream)
+    let stderrTask = Task.Run(fun () -> readBoundedText maxCaptureBytes proc.StandardError.BaseStream)
 
     let timeoutMs =
         let ms = int64 timeout.TotalMilliseconds
@@ -207,10 +294,16 @@ let runCaptureBounded
           Stdout = drainBounded "" stdoutTask
           Stderr = combinedStderr }
 
-let private readAllBytes (stream: Stream) : byte array =
-    use buffer = new MemoryStream()
-    stream.CopyTo buffer
-    buffer.ToArray()
+/// Run a child process with stdout/stderr captured, explicit environment mode,
+/// MSBuild guards, and a hard timeout that kills the entire process tree.
+let runCaptureBounded
+    (workingDirectory: string option)
+    (envMode: EnvironmentMode)
+    (timeout: TimeSpan)
+    (exe: string)
+    (args: string list)
+    : ProcessResult =
+    runCaptureWithLimit workingDirectory envMode timeout DefaultMaxCaptureBytes exe args
 
 /// Run a child process capturing raw stdout/stderr bytes, with MSBuild guards
 /// and a hard timeout that kills the process tree.
@@ -227,8 +320,8 @@ let runCaptureBytesBounded
     if not (proc.Start()) then
         invalidOp (sprintf "failed to start process '%s'" exe)
 
-    let stdoutTask = Task.Run(fun () -> readAllBytes proc.StandardOutput.BaseStream)
-    let stderrTask = Task.Run(fun () -> readAllBytes proc.StandardError.BaseStream)
+    let stdoutTask = Task.Run(fun () -> readBoundedBytes DefaultMaxCaptureBytes proc.StandardOutput.BaseStream |> fst)
+    let stderrTask = Task.Run(fun () -> readBoundedBytes DefaultMaxCaptureBytes proc.StandardError.BaseStream |> fst)
 
     let timeoutMs =
         let ms = int64 timeout.TotalMilliseconds

@@ -1,11 +1,10 @@
 module FunnySharp.Harness.ActionPins
 
 // Workflow action-pin guard powered by YamlDotNet (no regex YAML parsing).
-// Every remote `uses:` in .github/workflows/*.yml and *.yaml must be pinned as
-// owner/repo@<40-hex-sha> with a trailing `# <version>` comment, local actions
-// (`./...`) are exempt, release.yml's `actions/*` pins stay with
-// ReleaseProtocolTests.fs / ToolingWorkflowParityTests.fs, and tooling.yml must
-// take the uv version from uv.toml rather than a `with: version:` input.
+// Every remote `uses:` across ALL workflows in .github/workflows/*.yml and *.yaml
+// (including release.yml and actions/*) must be pinned as owner/repo@<40-hex-sha>
+// with a trailing `# <version>` comment, local actions (`./...`) are exempt, and
+// tooling.yml must take the uv version from uv.toml rather than a `with: version:` input.
 
 open System
 open System.IO
@@ -17,11 +16,6 @@ open FunnySharp.Harness.Repo
 
 let private workflowSuffixes = [ ".yml"; ".yaml" ]
 
-// release.yml's `actions/*` pins stay with ReleaseProtocolTests.fs and
-// ToolingWorkflowParityTests.fs; checking them here would create a divergent
-// second owner for the same pins.
-let private releaseWorkflowNames = Set.ofList [ "release.yml"; "release.yaml" ]
-let private frozenActionOwner = "actions"
 let private toolingWorkflowName = "tooling.yml"
 let private uvSetupAction = "astral-sh/setup-uv"
 let private uvPinFileName = "uv.toml"
@@ -169,13 +163,9 @@ let private collectUsesReferences (lines: string array) (roots: YamlNode list) :
 let private checkWorkflowText
     (path: string)
     (references: UsesReference list)
-    (ignoredOwners: Set<string>)
     : Finding list =
     [ for uses in references do
-          if
-              not uses.IsLocal
-              && not (ignoredOwners.Contains(uses.Reference.Split([| '/' |], 2).[0]))
-          then
+          if not uses.IsLocal then
               if not (pinnedReferencePattern.IsMatch uses.Reference) then
                   yield
                       { Path = path
@@ -274,13 +264,10 @@ let checkRepository (repositoryRoot: string) : string list * Finding list =
         | Ok roots ->
             let references = collectUsesReferences lines roots
 
-            if releaseWorkflowNames.Contains name then
-                findings.AddRange(checkWorkflowText path references (Set.singleton frozenActionOwner))
-            else
-                findings.AddRange(checkWorkflowText path references Set.empty)
+            findings.AddRange(checkWorkflowText path references)
 
-                if name = toolingWorkflowName then
-                    findings.AddRange(checkToolingPins path references repositoryRoot)
+            if name = toolingWorkflowName then
+                findings.AddRange(checkToolingPins path references repositoryRoot)
 
     List.ofSeq scanned, List.ofSeq findings
 

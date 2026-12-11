@@ -4,10 +4,11 @@ using System.Collections;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
+using static FunnySharp.Tests.TraversalContextTestSupport;
 
 namespace FunnySharp.Tests;
 
-public sealed partial class TraversalContextTests
+public sealed class TraversalContextTests
 {
     [Fact]
     public void IndexedTraverseRejectsNullArgumentsBeforeEnumeration()
@@ -227,7 +228,7 @@ public sealed partial class TraversalContextTests
     [Fact]
     public void KeyedTraverseDeliversKeysAndValuesPerPairInSourceOrder()
     {
-        var source = new OrderedDictionary<string, int>(
+        var source = new OrderedTestDictionary<string, int>(
         [
             new("one", 1),
             new("two", 2),
@@ -276,13 +277,13 @@ public sealed partial class TraversalContextTests
     [Fact]
     public void KeyedTraverseFailsFastOnOptionAndAccumulatesOnValidation()
     {
-        var optionSource = new OrderedDictionary<string, int>(
+        var optionSource = new OrderedTestDictionary<string, int>(
         [
             new("one", 1),
             new("two", 2),
             new("three", 3),
         ]);
-        var validationSource = new OrderedDictionary<string, int>(
+        var validationSource = new OrderedTestDictionary<string, int>(
         [
             new("one", 1),
             new("two", 2),
@@ -515,7 +516,7 @@ public sealed partial class TraversalContextTests
     [Fact]
     public void LocatedDictionaryTraverseReceivesQuotedKeyLocationsAndAccumulatesComposedErrorPaths()
     {
-        var dictionary = new OrderedDictionary<string, string>(
+        var dictionary = new OrderedTestDictionary<string, string>(
         [
             new("alice", "alice@example.com"),
             new("bob", "invalid"),
@@ -572,7 +573,7 @@ public sealed partial class TraversalContextTests
 
         Assert.Empty(GetOptionDictionary(empty));
 
-        var failing = new OrderedDictionary<string, int>(
+        var failing = new OrderedTestDictionary<string, int>(
         [
             new("one", 1),
             new("two", 2),

@@ -787,6 +787,31 @@ type EvaluationToolTests() =
 
         Assert.Equal(expected, File.ReadAllText outPath)
 
+    [<Fact>]
+    member _.DefaultClockAndChildRunnerDoNotRecurseWhenAssignedToCommon() =
+        // Exercise the default Evaluation.clock and Evaluation.childRunner captured
+        // before EvaluationToolTests installed its fake hooks, proving assigning them
+        // into EvaluationCommon (as mainWith does) does not cause infinite self-recursion.
+        let defaultRunner = originalRunner
+        let defaultClock = originalClock
+        let before = defaultClock ()
+        let after = defaultClock ()
+        Assert.True(after >= before, "default Evaluation.clock must be monotonic")
+
+        let savedCommonRunner = FunnySharp.Harness.EvaluationCommon.childRunner
+        let savedCommonClock = FunnySharp.Harness.EvaluationCommon.clock
+        try
+            FunnySharp.Harness.EvaluationCommon.childRunner <- defaultRunner
+            FunnySharp.Harness.EvaluationCommon.clock <- defaultClock
+            let insideClock = FunnySharp.Harness.EvaluationCommon.clock ()
+            Assert.True(insideClock >= after)
+            let proc = FunnySharp.Harness.EvaluationCommon.childRunner (repositoryRoot ()) [] [ "dotnet"; "--version" ]
+            Assert.Equal(0, proc.ExitCode)
+            Assert.False(String.IsNullOrWhiteSpace proc.Stdout)
+        finally
+            FunnySharp.Harness.EvaluationCommon.childRunner <- savedCommonRunner
+            FunnySharp.Harness.EvaluationCommon.clock <- savedCommonClock
+
 // ---- consumer-side LOC -----------------------------------------------------
 
 type CountLocTests() =

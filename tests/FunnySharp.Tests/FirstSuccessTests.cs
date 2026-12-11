@@ -1,11 +1,9 @@
-using System.Threading.Tasks.Sources;
+using static FunnySharp.Tests.FirstSuccessTestSupport;
 
 namespace FunnySharp.Tests;
 
-public sealed partial class FirstSuccessTests
+public sealed class FirstSuccessTests
 {
-    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(30);
-
     [Fact]
     public void FirstSuccessAsyncRejectsInvalidArgumentsEagerly()
     {

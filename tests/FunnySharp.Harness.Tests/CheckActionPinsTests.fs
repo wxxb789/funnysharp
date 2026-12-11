@@ -211,12 +211,12 @@ type PinCheckFixtureTests() =
         Assert.Contains("required-version", findings.[0].Message)
 
     [<Fact>]
-    member _.ReleaseWorkflowActionsOwnerIsDelegated() =
+    member _.ReleaseWorkflowActionsOwnerUnpinnedTagFails() =
         let releaseText = workflowText [ step [ "name: Checkout"; "uses: actions/checkout@v4" ] ]
         let _, findings = checkFixture [ "release.yml", releaseText ] false
-        // actions/* in release.yml stays with ReleaseProtocolTests.fs
-        // (ReleaseWorkflow_HasNoPrivilegedExecutionAndShaPinnedActions).
-        Assert.Empty findings
+        Assert.Equal(1, findings.Length)
+        Assert.Contains("actions/checkout@v4", findings.[0].Message)
+        Assert.Contains("40-hex", findings.[0].Message)
 
     [<Fact>]
     member _.ReleaseWorkflowThirdPartyTagFails() =

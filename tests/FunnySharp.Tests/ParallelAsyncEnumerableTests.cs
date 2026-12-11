@@ -1,13 +1,12 @@
 using System.Collections.Generic;
+using static FunnySharp.Tests.ParallelAsyncEnumerableTestSupport;
 
 namespace FunnySharp.Tests;
 
 #pragma warning disable xUnit1051
 
-public sealed partial class ParallelAsyncEnumerableTests
+public sealed class ParallelAsyncEnumerableTests
 {
-    private static readonly TimeSpan GateTimeout = TimeSpan.FromSeconds(5);
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

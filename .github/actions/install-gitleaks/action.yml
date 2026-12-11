@@ -1,0 +1,94 @@
+name: Install gitleaks
+description: Install a pinned gitleaks binary so the harness secret scan runs in CI
+
+inputs:
+  version:
+    description: gitleaks release version without the leading v
+    required: false
+    default: "8.30.1"
+
+runs:
+  using: composite
+  steps:
+    - name: Download gitleaks
+      shell: bash
+      env:
+        GITLEAKS_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        version="$GITLEAKS_VERSION"
+        url="https://github.com/gitleaks/gitleaks/releases/download/v${version}"
+        # Pin archive checksums so a tampered or truncated download never extracts.
+        case "$version" in
+          8.30.1)
+            windows_x64_sha256=d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e
+            windows_arm64_sha256=b95f5e4f5c425cedca7ee203d9afd29597e692c4924a12ed42f970537c72cc0f
+            linux_x64_sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+            linux_arm64_sha256=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+            darwin_x64_sha256=dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709
+            darwin_arm64_sha256=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
+            ;;
+          *)
+            echo "no pinned SHA-256 for gitleaks $version" >&2
+            exit 1
+            ;;
+        esac
+        case "${RUNNER_OS}:${RUNNER_ARCH}" in
+          Windows:X64)
+            asset="gitleaks_${version}_windows_x64.zip"
+            expected="$windows_x64_sha256"
+            ;;
+          Windows:ARM64)
+            asset="gitleaks_${version}_windows_arm64.zip"
+            expected="$windows_arm64_sha256"
+            ;;
+          Linux:X64)
+            asset="gitleaks_${version}_linux_x64.tar.gz"
+            expected="$linux_x64_sha256"
+            ;;
+          Linux:ARM64)
+            asset="gitleaks_${version}_linux_arm64.tar.gz"
+            expected="$linux_arm64_sha256"
+            ;;
+          macOS:X64)
+            asset="gitleaks_${version}_darwin_x64.tar.gz"
+            expected="$darwin_x64_sha256"
+            ;;
+          macOS:ARM64)
+            asset="gitleaks_${version}_darwin_arm64.tar.gz"
+            expected="$darwin_arm64_sha256"
+            ;;
+          *)
+            echo "unsupported runner platform: ${RUNNER_OS}:${RUNNER_ARCH}" >&2
+            exit 1
+            ;;
+        esac
+        archive="$RUNNER_TEMP/$asset"
+        dest="$RUNNER_TEMP/gitleaks-bin"
+        curl -sSfL "$url/$asset" -o "$archive"
+        # Read stdin so GNU coreutils cannot emit its escaped-filename prefix.
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum < "$archive" | cut -d' ' -f1)
+        elif command -v shasum >/dev/null 2>&1; then
+          actual=$(shasum -a 256 < "$archive" | cut -d' ' -f1)
+        else
+          echo "neither sha256sum nor shasum found on PATH" >&2
+          exit 1
+        fi
+        if [ "$actual" != "$expected" ]; then
+          echo "SHA-256 mismatch for $asset: expected $expected, got $actual" >&2
+          exit 1
+        fi
+        mkdir -p "$dest"
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          # Windows releases ship a .zip; System32 bsdtar reads zip, Git Bash's
+          # GNU tar does not.
+          bsdtar=/c/Windows/System32/tar.exe
+          test -x "$bsdtar" || { echo "bsdtar not found at $bsdtar" >&2; exit 1; }
+          "$bsdtar" -xf "$archive" -C "$dest" gitleaks.exe
+          test -f "$dest/gitleaks.exe" || { echo "gitleaks.exe missing after extraction" >&2; exit 1; }
+        else
+          tar -xz -C "$dest" -f "$archive" gitleaks
+          test -x "$dest/gitleaks" || { echo "gitleaks missing after extraction" >&2; exit 1; }
+        fi
+        echo "$dest" >> "$GITHUB_PATH"

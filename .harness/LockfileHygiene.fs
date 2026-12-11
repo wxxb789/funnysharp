@@ -1,7 +1,8 @@
 module FunnySharp.Harness.LockfileHygiene
 
-// Lockfile hygiene guard: scans tracked lockfiles (packages.lock.json,
-// pnpm-lock.yaml, package-lock.json, uv.lock, Cargo.lock) for leaked corporate
+// Lockfile & dependency-source hygiene guard: scans tracked + untracked-non-ignored
+// lockfiles and NuGet.config files (packages.lock.json, NuGet.config, pnpm-lock.yaml,
+// package-lock.json, bun.lock, yarn.lock, uv.lock, Cargo.lock) for leaked corporate
 // feeds or legacy SHA-1 integrity entries.
 
 open System
@@ -21,47 +22,82 @@ type Finding =
         sprintf "%s:%d: %s" this.Path this.Line this.Match
 
 let private bannedFeedPatterns =
-    [ Regex(@"pkgs\.visualstudio\.com", RegexOptions.IgnoreCase)
+    [ Regex(@"(?:^|[^A-Za-z0-9_.-])(?:[A-Za-z0-9_-]+\.)*visualstudio\.com(?=$|[:/""'\s<>?#])", RegexOptions.IgnoreCase)
       Regex(@"pkgs\.dev\.azure\.com", RegexOptions.IgnoreCase)
-      Regex(@"packagefeedproxy\.[A-Za-z0-9._-]+", RegexOptions.IgnoreCase)
-      Regex(@"microsoft\.io/", RegexOptions.IgnoreCase) ]
+      Regex(@"artifacts\.dev\.azure\.com", RegexOptions.IgnoreCase)
+      Regex(@"(?:^|[^A-Za-z0-9_.-])(?:[A-Za-z0-9_-]+\.)*dev\.azure\.com(?=(?::\d+)?/(?:[^\s""'<>?#]*/)?_packaging(?:[/\s""'<>?#]|$))", RegexOptions.IgnoreCase)
+      Regex(@"packagefeedproxy(?:\.[A-Za-z0-9._-]+)?", RegexOptions.IgnoreCase)
+      Regex(@"(?:^|[^A-Za-z0-9_.-])(?:[A-Za-z0-9_-]+\.)*microsoft\.io(?=$|[:/""'\s<>?#])", RegexOptions.IgnoreCase) ]
 
 let private sha1Pattern =
-    Regex(@"\bsha1-[A-Za-z0-9+/=]{16,}", RegexOptions.IgnoreCase)
+    Regex(@"\bsha1-[A-Za-z0-9+/=_-]{8,}", RegexOptions.IgnoreCase)
 
 let private lockfileNames =
-    Set.ofList [ "packages.lock.json"; "pnpm-lock.yaml"; "package-lock.json"; "uv.lock"; "Cargo.lock" ]
+    Set.ofList
+        [ "packages.lock.json"
+          "pnpm-lock.yaml"
+          "package-lock.json"
+          "bun.lock"
+          "yarn.lock"
+          "uv.lock"
+          "cargo.lock" ]
+
+let private manifestNames =
+    Set.ofList [ "nuget.config" ]
+
+// Frozen read-only historical evaluation archives (AGENTS.md: never hand-edit).
+let private frozenArchivePrefixes =
+    [ "eng/evaluation/results/"
+      "eng/evaluation/studies/" ]
+
+let private isFrozenArchivePath (relativePath: string) : bool =
+    let normalized = relativePath.Replace('\\', '/')
+    frozenArchivePrefixes |> List.exists (fun prefix -> normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
 
 let isLockfilePath (relativePath: string) : bool =
     let normalized = relativePath.Replace('\\', '/')
-    let name = Path.GetFileName normalized
+    if isFrozenArchivePath normalized then
+        false
+    else
+        let name = (Path.GetFileName normalized).ToLowerInvariant()
+        lockfileNames.Contains name || manifestNames.Contains name
+
+let private isLockfileOnly (relativePath: string) : bool =
+    let normalized = relativePath.Replace('\\', '/')
+    let name = (Path.GetFileName normalized).ToLowerInvariant()
     lockfileNames.Contains name
 
-/// Inspect one lockfile's lines for corporate feed URLs or sha1- integrity entries.
+/// Inspect one lockfile or NuGet.config's lines for corporate feed URLs or sha1- integrity entries.
 let scanText (relativePath: string) (text: string) : Finding list =
     let findings = ResizeArray<Finding>()
     let lines = splitLines text
+    let checkSha1 = isLockfileOnly relativePath
 
     lines
     |> Array.iteri (fun index line ->
         let lineNumber = index + 1
+        let seenLine = System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
 
         for pattern in bannedFeedPatterns do
             let m = pattern.Match line
 
             if m.Success then
+                let token = m.Value.TrimStart([| '/'; ':'; '"'; '\''; ' '; '\t'; '('; '<'; '=' |])
+
+                if seenLine.Add token then
+                    findings.Add
+                        { Path = relativePath
+                          Line = lineNumber
+                          Match = sprintf "disallowed corporate feed reference '%s'" token }
+
+        if checkSha1 then
+            let sha1 = sha1Pattern.Match line
+
+            if sha1.Success then
                 findings.Add
                     { Path = relativePath
                       Line = lineNumber
-                      Match = sprintf "disallowed corporate feed reference '%s'" m.Value }
-
-        let sha1 = sha1Pattern.Match line
-
-        if sha1.Success then
-            findings.Add
-                { Path = relativePath
-                  Line = lineNumber
-                  Match = sprintf "disallowed legacy SHA-1 integrity hash '%s'" sha1.Value })
+                      Match = sprintf "disallowed legacy SHA-1 integrity hash '%s'" sha1.Value })
 
     List.ofSeq findings
 
