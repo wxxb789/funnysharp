@@ -275,7 +275,7 @@ The committed observation in `eng/performance/baseline.json` (main suite) and
 `eng/performance/competitor-baseline.json` (competitor suite) records the environment and the per-row
 results, and the candidate commit the measurements came from when the recording run supplies it. The
 release path exports `FUNNYSHARP_CANDIDATE_COMMIT` before the benchmark run
-(`eng/harness/ReleaseRun.fs`); a local recording that leaves it unset writes `"candidateCommit": null`
+(`.harness/ReleaseRun.fs`); a local recording that leaves it unset writes `"candidateCommit": null`
 and the observation then names no commit. To reproduce a measurement run:
 
 ```bash

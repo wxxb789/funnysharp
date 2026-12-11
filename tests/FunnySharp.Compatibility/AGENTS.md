@@ -3,7 +3,7 @@
 **Why this file:** score 9, distinct domain — smoke tests built against PACKED nupkgs (trim/AOT), outside `FunnySharp.slnx`; nothing else validates published artifacts.
 
 ## OVERVIEW
-The compatibility suite: one executable smoke project per package surface, orchestrated by the harness `compatibility` pipeline in `eng/harness/Compatibility.fs`.
+The compatibility suite: one executable smoke project per package surface, orchestrated by the harness `compatibility` pipeline in `.harness/Compatibility.fs`.
 
 ## STRUCTURE
 ```
@@ -11,12 +11,12 @@ FunnySharp.Compatibility/
 ├── FunnySharp.Compatibility.Core/         # core smoke (Program.cs)
 └── FunnySharp.Compatibility.AspNetCore/   # web smoke (Program.cs)
 ```
-The `Run-Compatibility.ps1` orchestrator was replaced by `eng/harness/Compatibility.fs`.
+The `Run-Compatibility.ps1` orchestrator was replaced by `.harness/Compatibility.fs`.
 
 ## WHERE TO LOOK
 | Task | Location |
 |------|----------|
-| Orchestration, scenarios, safety checks | `eng/harness/Compatibility.fs` via `dotnet fsi build.fsx -- -p compatibility` (CoreTrimmed, CoreNativeAot, AspNetCoreTrimmed, AspNetCoreNativeAot and their `Net11` counterparts) |
+| Orchestration, scenarios, safety checks | `.harness/Compatibility.fs` via `dotnet fsi build.fsx -- -p compatibility` (CoreTrimmed, CoreNativeAot, AspNetCoreTrimmed, AspNetCoreNativeAot and their `Net11` counterparts) |
 | Web-surface asserts | `FunnySharp.Compatibility.AspNetCore/Program.cs` (`AssertStatusAsync`, `ProblemDetails` helpers, source-gen `CompatibilityJsonContext`) |
 
 ## CONVENTIONS

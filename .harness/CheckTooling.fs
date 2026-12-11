@@ -15,7 +15,7 @@ open FunnySharp.Harness.Repo
 let ToolName = "check-tooling"
 
 [<Literal>]
-let HarnessProject = "eng/harness/FunnySharp.Harness.fsproj"
+let HarnessProject = ".harness/FunnySharp.Harness.fsproj"
 
 [<Literal>]
 let private OutputTailLines = 20

@@ -6,7 +6,7 @@
 
 ## OVERVIEW
 
-FunnySharp: pragmatic, BCL-first functional-programming library whose shipping code is C# 13 / .NET 10 and .NET 11 (`net10.0`; `net11.0`). F# appears only in the development harness (root `build.fsx`, `eng/harness/*.fs`, `tests/FunnySharp.Harness.Tests/`) - it never ships. Feature APIs land only when a goal defines behavior plus verification evidence.
+FunnySharp: pragmatic, BCL-first functional-programming library whose shipping code is C# 13 / .NET 10 and .NET 11 (`net10.0`; `net11.0`). F# appears only in the development harness (root `build.fsx`, `.harness/*.fs`, `tests/FunnySharp.Harness.Tests/`) - it never ships. Feature APIs land only when a goal defines behavior plus verification evidence.
 
 Read [Core Design](docs/core-design.md) when shaping a goal or choosing an abstraction. It supplies the shared design intent and trade-off judgment; the product contract, grammar, and selected goal retain their existing authority over shipped behavior and completion.
 
@@ -16,7 +16,8 @@ Read [Core Design](docs/core-design.md) when shaping a goal or choosing an abstr
 funnysharp/
 ├── src/                  # 4 projects: core nupkg (zero runtime deps), Roslyn analyzers, code fixes, AspNetCore package
 ├── tests/                # xUnit v3 suites + measurement harnesses + Compatibility (outside FunnySharp.slnx) + FunnySharp.Harness.Tests (F#)
-├── eng/                  # F# harness: root build.fsx + harness/*.fs implement every gate; release-protocol.json; evaluation/ harness
+├── .harness/             # F# development harness: root build.fsx loads *.fs modules; release-protocol.json; waivers/
+├── eng/                  # evaluation/ tasks + studies, api-baseline/, performance manifests, next-stage inventory
 ├── docs/                 # product contract, grammar, per-carrier guides; next-stage/ = Goal 14 evidence-set workflow; goals/ frozen contracts
 ├── benchmarks/           # BenchmarkDotNet suites; isolated GreenDonut comparison; JSON receipts bound to eng/performance manifests
 ├── examples/             # executable examples + DocumentationSamples (byte-exact docs snippet contract)
@@ -40,7 +41,7 @@ funnysharp/
 | Tagged domain values | `src/FunnySharp/Domain*.cs`, `docs/domain-values.md` | phantom marker, validated boundary, derived contract/decoder; no union/serializer/runtime dependency |
 | Analyzers + code fixes (FS1001-FS1005) | `src/FunnySharp.Analyzers/`, `src/FunnySharp.Analyzers.CodeFixes/` | ship inside core nupkg `analyzers/dotnet/cs` |
 | ASP.NET Core mapping | `src/FunnySharp.AspNetCore/` | separate nupkg, ~21 `HttpResultExtensions` overloads |
-| Release gate | `build.fsx` (`-p release`), `eng/release-protocol.json` | `benchmarkSkipped` mode is what CI runs |
+| Release gate | `build.fsx` (`-p release`), `.harness/release-protocol.json` | `benchmarkSkipped` mode is what CI runs |
 | Performance verification | `build.fsx` (`-p verify-performance`), `eng/performance/` | allocation budgets block; timing directional |
 | Goal evaluation | `build.fsx` (`-p eval-*`), `eng/evaluation/` | 5 task areas, style-neutral Contract.cs seam |
 | Capability decisions | `docs/next-stage/` | Goal 14 evidence set; later goals append only |
@@ -130,6 +131,7 @@ dotnet fsi build.fsx -- -p eval-verify --task <area> --style <style> --run-dir <
 
 - Child knowledge bases: `tests/FunnySharp.VerticalSlice/AGENTS.md` (Goal 22 package-consumer vertical slice + its idiomatic-C# comparison + measurement harness),
   `src/FunnySharp/AGENTS.md`, `src/FunnySharp.Analyzers/AGENTS.md`, `src/FunnySharp.AspNetCore/AGENTS.md`, `tests/FunnySharp.Tests/AGENTS.md`, `tests/FunnySharp.Analyzers.Tests/AGENTS.md`, `tests/FunnySharp.AspNetCore.Tests/AGENTS.md`, `tests/FunnySharp.Compatibility/AGENTS.md`, `eng/AGENTS.md`, `eng/tools/AGENTS.md`, `eng/evaluation/AGENTS.md`, `benchmarks/AGENTS.md`, `examples/AGENTS.md`, `examples/FunnySharp.Examples/AGENTS.md`, `examples/FunnySharp.DocumentationSamples/AGENTS.md`, `docs/AGENTS.md`, `docs/goals/AGENTS.md`, `docs/plans/AGENTS.md`, `docs/next-stage/AGENTS.md` (+ analysis/, inventory/, inventory/generated/, call-sites-code/), `.github/workflows/AGENTS.md`.
+- `.harness/README.md` owns the harness layout, commands, statuses, waivers and CI wiring; `docs/harness.md` holds the extended rationale.
 - `docs/next-stage/decision-record.md` is a pinned Goal 14 baseline - later goals append, never modify.
 - Heavy checks (package/platform/AOT, the full pre-check/release, evaluation cohorts and benchmarks) run only on explicit human request. Do not auto-run them in Agent iterations; the automatic PR `product` job runs only the solution build and unit tests. Daily checks use incremental project builds and small relevant tests.
 - Timing is informational until a fixed-hardware runner exists; allocation budgets apply to manually requested measurements.

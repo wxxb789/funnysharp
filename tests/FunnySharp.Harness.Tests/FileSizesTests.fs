@@ -21,7 +21,9 @@ let private runGit (root: string) (arguments: string list) =
 
 let private writeAllowlist (root: string) (lines: string list) =
     let path = Path.Combine(root, AllowlistRelativePath)
-    Directory.CreateDirectory(Path.Combine(root, "eng")) |> ignore
+    match Path.GetDirectoryName path with
+    | null -> ()
+    | directory -> Directory.CreateDirectory directory |> ignore
     File.WriteAllText(path, String.concat "\n" lines + "\n")
 
 let private initializeRepository (root: string) =

@@ -6,20 +6,20 @@
 
 This directory held the uv/Python contributor tooling layer. That layer was replaced by the F#
 harness (Goal 07, workstream B): each tool is now a pipeline of
-`dotnet fsi build.fsx -- -p <pipeline>`, implemented in `../harness/`. The directory is kept as
+`dotnet fsi build.fsx -- -p <pipeline>`, implemented in `../../.harness/`. The directory is kept as
 this pointer; the Python scripts, `uv.toml`, and `.python-version` are gone.
 
 ## WHERE TO LOOK
 
 | Retired tool | Replaced by |
 | --- | --- |
-| `verify_local.py` | `dotnet fsi build.fsx -- -p verify-tooling` (`harness/ToolingVerify.fs`); flags `--offline`, `--json`, `--skip-docs`, `--skip-format`, `--repository-root` |
-| `verify_docs_snippets.py` | `dotnet fsi build.fsx -- -p verify-docs-snippets` (`harness/DocsSnippets.fs`) |
-| `check_action_pins.py` | `dotnet fsi build.fsx -- -p check-action-pins` (`harness/ActionPins.fs`) |
-| `vertical_slice.py` | `dotnet fsi build.fsx -- -p vertical-slice` (`harness/VerticalSlice.fs`) |
-| `inventory.py` | `dotnet fsi build.fsx -- -p generate-inventory` (`harness/Inventory.fs`) |
+| `verify_local.py` | `dotnet fsi build.fsx -- -p verify-tooling` (`.harness/ToolingVerify.fs`); flags `--offline`, `--json`, `--skip-docs`, `--skip-format`, `--repository-root` |
+| `verify_docs_snippets.py` | `dotnet fsi build.fsx -- -p verify-docs-snippets` (`.harness/DocsSnippets.fs`) |
+| `check_action_pins.py` | `dotnet fsi build.fsx -- -p check-action-pins` (`.harness/ActionPins.fs`) |
+| `vertical_slice.py` | `dotnet fsi build.fsx -- -p vertical-slice` (`.harness/VerticalSlice.fs`) |
+| `inventory.py` | `dotnet fsi build.fsx -- -p generate-inventory` (`.harness/Inventory.fs`) |
 | `tests/` (unittest suites) | `../../tests/FunnySharp.Harness.Tests/` (xUnit v3) |
-| `_repo.py` | `harness/Repo.fs` |
+| `_repo.py` | `.harness/Repo.fs` |
 
 ## CONVENTIONS
 

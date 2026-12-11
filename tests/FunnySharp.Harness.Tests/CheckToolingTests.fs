@@ -66,7 +66,7 @@ type CommandShapeTests() =
             [ "build"
               "-nr:false"
               "-p:UseSharedCompilation=false"
-              "eng/harness/FunnySharp.Harness.fsproj"
+              ".harness/FunnySharp.Harness.fsproj"
               "-p:RestoreLockedMode=true" ],
             args
         )
