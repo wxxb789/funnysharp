@@ -159,7 +159,7 @@ type ToolingWorkflowParityTests() =
             Assert.DoesNotContain("-p verify-docs-snippets", text)
             Assert.DoesNotContain("-p check-action-pins", text)
             Assert.DoesNotContain("-p check-file-sizes", text)
-            Assert.DoesNotContain("dotnet build eng/harness/FunnySharp.Harness.fsproj", text)
+            Assert.DoesNotContain("dotnet build .harness/FunnySharp.Harness.fsproj", text)
 
     [<Fact>]
     member _.GateCallsTheCiResultsPipeline() =

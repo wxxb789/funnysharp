@@ -11,7 +11,7 @@ extracted from this project and byte-compared against `docs/*.md` — edit here,
 
 | Need | Location |
 | --- | --- |
-| Snippet verifier | `eng/harness/DocsSnippets.fs` via `dotnet fsi build.fsx -- -p verify-docs-snippets` |
+| Snippet verifier | `.harness/DocsSnippets.fs` via `dotnet fsi build.fsx -- -p verify-docs-snippets` |
 | Sample files | one per guide area: `AnalyzerSamples`, `AspNetCoreSamples`, `CardinalityJoinSamples`, `CollectionsSamples`, `ConcurrencySamples`, `DomainProgramSamples`, `EffectSamples`, `FunctionCompositionSamples`, `ImmutableUpdateSamples`, `NestedDataSamples`, `OnePassSummarySamples`, `QuickStartSamples`, `StateMachineSamples`, `UnitResultSamples`, `ValidationSamples` |
 | Region markers | `// <snippet DocumentationSamples.<Area>.<Name>>` … `// </snippet>` — 80 regions total; the marker is the consumed interface |
 | Docs counterpart | fenced `csharp` blocks tagged `<!-- documentation-sample: ... -->` in the 15 primary guides |

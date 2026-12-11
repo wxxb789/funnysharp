@@ -21,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../eng/harness/FunnySharp.Harness.fsproj" />
+    <ProjectReference Include="../../.harness/FunnySharp.Harness.fsproj" />
   </ItemGroup>
 
   <ItemGroup>

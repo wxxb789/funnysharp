@@ -13,14 +13,16 @@ commands directly. No compiled harness executable or cached binary is launched.
 ## Ownership
 
 - `build.fsx` defines command orchestration and help.
-- `eng/harness/Cli.fs` owns pure argument transformations.
-- `eng/release-protocol.json` owns release step order and modes.
-- `eng/harness/*.fs` owns each tool's behavior.
+- `.harness/Cli.fs` owns pure argument transformations.
+- `.harness/release-protocol.json` owns release step order and modes.
+- `.harness/*.fs` owns each tool's behavior; `.harness/README.md` lists the layout, commands,
+  statuses, waivers and CI wiring.
 - `tests/FunnySharp.Harness.Tests` tests the tools. Product behavior stays in the
   C# test projects; evaluation tasks retain their semantic oracles.
 - `docs/` contains guides and contracts, not another executable verification layer.
 
-There is no separate root `harness/` directory.
+Harness sources live only in `.harness/`; `build.fsx` stays at the repository root as the
+`dotnet fsi` entrypoint and `#load` anchor.
 
 ## Fast Development Iterations
 

@@ -16,7 +16,7 @@ let MaxTrackedBytes = 1048576L
 
 /// Exact paths that were already tracked when the guard landed.
 [<Literal>]
-let AllowlistRelativePath = "eng/large-tracked-files.allowlist"
+let AllowlistRelativePath = ".harness/waivers/large-tracked-files.allowlist"
 
 type TrackedFile =
     { Path: string
@@ -109,7 +109,7 @@ let private helpText =
         "\n"
         [ usageLine
           ""
-          "Fail when a file tracked at HEAD is larger than 1 MiB and not in eng/large-tracked-files.allowlist."
+          "Fail when a file tracked at HEAD is larger than 1 MiB and not in .harness/waivers/large-tracked-files.allowlist."
           ""
           "options:"
           "  -h, --help            show this help message and exit"

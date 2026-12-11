@@ -13,7 +13,7 @@ open FunnySharp.Harness.Output
 // ---------------------------------------------------------------------------
 
 [<Literal>]
-let ProtocolRelativePath = "eng/release-protocol.json"
+let ProtocolRelativePath = ".harness/release-protocol.json"
 
 [<Literal>]
 let SchemaVersion = 1
@@ -51,7 +51,7 @@ let private unknownTokenPattern = Regex(@"\{[A-Za-z][A-Za-z0-9]*\}")
 // Parsed model
 // ---------------------------------------------------------------------------
 
-/// One step definition exactly as read from eng/release-protocol.json.
+/// One step definition exactly as read from .harness/release-protocol.json.
 type StepDefinition =
     { FileName: string
       WorkingDirectory: string
@@ -124,7 +124,7 @@ let private parseStepDefinitions (root: JsonElement) : Map<string, StepDefinitio
         |> Map.ofList
     | _ -> Map.empty
 
-/// Read and validate eng/release-protocol.json, mirroring Read-ReleaseProtocol.
+/// Read and validate .harness/release-protocol.json, mirroring Read-ReleaseProtocol.
 let readProtocol (path: string) : Result<Protocol, HarnessError> =
     if not (File.Exists path) then
         failError (sprintf "Release protocol was not found: '%s'." path)

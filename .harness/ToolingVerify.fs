@@ -17,7 +17,7 @@ let ToolName = "verify-tooling"
 let localSteps: string list =
     [ "restore"; "build"; "test"; "examples"; "aspnetcore-examples"; "format"; "docs" ]
 
-/// Every eng/release-protocol.json (full mode) step outside local scope, in order.
+/// Every .harness/release-protocol.json (full mode) step outside local scope, in order.
 let notRunSteps: string list =
     [ "clean"
       "pack"
