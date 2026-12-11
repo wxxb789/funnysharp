@@ -1,0 +1,26 @@
+# Secret scan for the FunnySharp source tree (gitleaks 8.x, embedded default rules).
+#
+# The allowlist covers only frozen read-only historical evidence archives,
+# evaluation transcripts, and SHA-256 baseline metadata fields ("environmentKey").
+# Active shipping code, tests, harness, workflows, and docs are never allowlisted.
+
+title = "funnysharp"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Frozen read-only historical evidence archives and performance baseline hash keys"
+paths = [
+  '''^docs/audits/''',
+  '''^docs/reviews/''',
+  '''^docs/release-evidence/''',
+  '''^docs/performance-evidence/''',
+  '''^docs/next-stage/''',
+  '''^eng/evaluation/results/''',
+  '''^eng/evaluation/studies/''',
+]
+regexTarget = "line"
+regexes = [
+  '''"environmentKey":\s*"[0-9a-f]{64}"''',
+]

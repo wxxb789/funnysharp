@@ -1,26 +1,21 @@
 module FunnySharp.Harness.ActionPins
 
-// A behaviour-identical F# port of eng/tools/check_action_pins.py. Text-level
-// checks over .github/workflows/*.yml and *.yaml: every remote `uses:` must be
-// pinned as owner/repo@<40-hex-sha> with a `# <version>` comment, local actions
-// are exempt, release.yml's `actions/*` pins stay with ReleaseProtocolTests.fs
-// (ReleaseWorkflow_HasNoPrivilegedExecutionAndShaPinnedActions), and tooling.yml takes
-// the uv version from uv.toml.
+// Workflow action-pin guard powered by YamlDotNet (no regex YAML parsing).
+// Every remote `uses:` across ALL workflows in .github/workflows/*.yml and *.yaml
+// (including release.yml and actions/*) must be pinned as owner/repo@<40-hex-sha>
+// with a trailing `# <version>` comment, local actions (`./...`) are exempt, and
+// tooling.yml must take the uv version from uv.toml rather than a `with: version:` input.
 
 open System
 open System.IO
 open System.Text
 open System.Text.RegularExpressions
+open YamlDotNet.RepresentationModel
 open FunnySharp.Harness.Output
 open FunnySharp.Harness.Repo
 
 let private workflowSuffixes = [ ".yml"; ".yaml" ]
 
-// release.yml's `actions/*` pins stay with ReleaseProtocolTests.fs
-// (ReleaseWorkflow_HasNoPrivilegedExecutionAndShaPinnedActions); checking them here
-// would create a divergent second owner for the same pins.
-let private releaseWorkflowNames = Set.ofList [ "release.yml"; "release.yaml" ]
-let private frozenActionOwner = "actions"
 let private toolingWorkflowName = "tooling.yml"
 let private uvSetupAction = "astral-sh/setup-uv"
 let private uvPinFileName = "uv.toml"
@@ -31,26 +26,15 @@ let private uvRequiredVersionPattern =
         RegexOptions.Multiline
     )
 
-let private usesPattern =
-    Regex(@"^(?<indent>[ \t]*)(?<dash>-\s+)?uses\s*:\s*(?<value>.*?)[ \t]*$")
-
 let private pinnedReferencePattern =
     Regex(@"^(?<owner>[^/@\s]+)/(?<repo>[^/@\s]+)@(?<sha>[0-9a-f]{40})$")
-
-let private listItemPattern = Regex(@"^(?<indent>[ \t]*)-[ \t]")
-
-// Matches `version` as a mapping key in block style or inside a flow mapping.
-let private versionKeyPattern =
-    Regex(@"(?:^|[{\[,])[ \t]*[""']?version[""']?[ \t]*:")
 
 let private toPosix (path: string) : string =
     path.Replace('\\', '/')
 
-/// Python's Path.relative_to(...).as_posix(), falling back to the full path when
-/// the target is not under the root.
 let private relativePosix (repositoryRoot: string) (path: string) : string =
-    let root = Path.GetFullPath repositoryRoot
-    let full = Path.GetFullPath path
+    let root = canonicalPath repositoryRoot
+    let full = canonicalPath path
     let relative = Path.GetRelativePath(root, full)
     if relative.StartsWith("..") || Path.IsPathRooted relative then
         toPosix full
@@ -58,7 +42,6 @@ let private relativePosix (repositoryRoot: string) (path: string) : string =
         toPosix relative
 
 let private readTextReplacing (path: string) : string =
-    // Encoding.UTF8 uses replacement fallback, mirroring read_text(errors="replace").
     File.ReadAllText(path, Encoding.UTF8)
 
 /// One pinning violation at a precise file:line location.
@@ -71,128 +54,118 @@ type Finding =
         let relative = relativePosix repositoryRoot this.Path
         sprintf "%s:%d: %s" relative this.Line this.Message
 
-/// A `uses:` reference parsed from one workflow line.
+/// A `uses:` reference extracted from a parsed YAML mapping node.
 type UsesReference =
     { Line: int
-      Indent: int
       Reference: string
-      Comment: string }
+      Comment: string
+      VersionInputLine: int option }
 
     member this.IsLocal: bool =
-        this.Reference.StartsWith("./")
+        this.Reference.StartsWith("./", StringComparison.Ordinal)
 
-let private unquote (value: string) : string =
-    if
-        value.Length >= 2
-        && value.[0] = value.[value.Length - 1]
-        && (value.[0] = '\'' || value.[0] = '"')
-    then
-        value.Substring(1, value.Length - 2)
-    else
-        value
-
-/// Split a `uses:` value into (reference, inline comment). YAML starts a comment
-/// at a `#` preceded by whitespace; quotes are honoured.
-let private splitUsesValue (raw: string) : string * string =
+/// Extract the trailing `# ...` comment from a raw source line, honouring quotes.
+let private extractInlineComment (line: string) : string =
     let mutable quote = '\000'
     let mutable commentAt = -1
     let mutable index = 0
 
-    while commentAt < 0 && index < raw.Length do
-        let ch = raw.[index]
+    while commentAt < 0 && index < line.Length do
+        let ch = line.[index]
 
         if quote <> '\000' then
             if ch = quote then
                 quote <- '\000'
         elif ch = '\'' || ch = '"' then
             quote <- ch
-        elif ch = '#' && (index = 0 || Char.IsWhiteSpace raw.[index - 1]) then
+        elif ch = '#' && (index = 0 || Char.IsWhiteSpace line.[index - 1]) then
             commentAt <- index
 
         index <- index + 1
 
-    if commentAt >= 0 then
-        unquote (raw.Substring(0, commentAt).TrimEnd()), raw.Substring(commentAt).Trim()
-    else
-        unquote (raw.Trim()), ""
+    if commentAt >= 0 then line.Substring(commentAt).Trim() else ""
 
-/// Every `uses:` reference in one workflow's lines, in file order.
-let private iterUsesReferences (lines: string list) : UsesReference list =
+let private scalarValue (node: YamlNode) : string option =
+    match node with
+    | :? YamlScalarNode as scalar -> Some(Option.ofObj scalar.Value |> Option.defaultValue "")
+    | _ -> None
+
+let private tryMappingChild (keyName: string) (mapping: YamlMappingNode) : (YamlNode * YamlNode) option =
+    mapping.Children
+    |> Seq.tryPick (fun pair ->
+        match pair.Key with
+        | :? YamlScalarNode as key when key.Value = keyName -> Some(pair.Key, pair.Value)
+        | _ -> None)
+
+let private findVersionInputLine (step: YamlMappingNode) : int option =
+    match tryMappingChild "with" step with
+    | Some(_, (:? YamlMappingNode as withMap)) ->
+        tryMappingChild "version" withMap
+        |> Option.map (fun (keyNode, _) -> int keyNode.Start.Line)
+    | _ -> None
+
+let private parseYamlDocuments (text: string) : Result<YamlNode list, string> =
+    try
+        let stream = YamlStream()
+        use reader = new StringReader(text)
+        stream.Load reader
+        Ok [ for doc in stream.Documents -> doc.RootNode ]
+    with ex ->
+        Error(sprintf "invalid YAML: %s" ex.Message)
+
+let private lineComment (lines: string array) (lineNumber: int) : string =
+    if lineNumber >= 1 && lineNumber <= lines.Length then
+        extractInlineComment lines.[lineNumber - 1]
+    else
+        ""
+
+/// Walk a parsed YAML tree and collect every `uses:` entry from mappings
+/// (step blocks, reusable workflow calls, composite actions).
+let private collectUsesReferences (lines: string array) (roots: YamlNode list) : UsesReference list =
     let references = ResizeArray<UsesReference>()
 
-    lines
-    |> List.iteri (fun lineIndex line ->
-        let matched = usesPattern.Match line
+    let rec walk (node: YamlNode) =
+        match node with
+        | :? YamlMappingNode as mapping ->
+            match tryMappingChild "uses" mapping with
+            | Some(keyNode, valueNode) ->
+                let keyLine = int keyNode.Start.Line
+                let valueLine = int valueNode.Start.Line
+                let rawValue = scalarValue valueNode |> Option.defaultValue ""
+                // A continuation `uses:` value sits on a later line than the `uses:` key;
+                // match the legacy contract that pins single-line `uses: owner/repo@sha # vX`.
+                let effectiveValue, effectiveLine =
+                    if valueLine > keyLine then "", keyLine
+                    else rawValue.Trim(), keyLine
 
-        if matched.Success then
-            let value, comment = splitUsesValue (matched.Groups.["value"].Value)
+                references.Add
+                    { Line = effectiveLine
+                      Reference = effectiveValue
+                      Comment = lineComment lines effectiveLine
+                      VersionInputLine = findVersionInputLine mapping }
+            | None -> ()
 
-            // Column where the `uses` token starts, so `- uses:` and `uses:` forms
-            // both anchor their step block correctly.
-            let indent =
-                matched.Groups.["indent"].Value.Length
-                + (if matched.Groups.["dash"].Success then 2 else 0)
+            for pair in mapping.Children do
+                walk pair.Value
+        | :? YamlSequenceNode as sequence ->
+            for item in sequence.Children do
+                walk item
+        | _ -> ()
 
-            references.Add
-                { Line = lineIndex + 1
-                  Indent = indent
-                  Reference = value
-                  Comment = comment })
+    for root in roots do
+        walk root
 
-    List.ofSeq references
-
-/// The (line number, text) pairs of the step block owning `uses`.
-let private stepBlockLines (lines: string array) (uses: UsesReference) : (int * string) list =
-    let mutable dashIndent = uses.Indent - 2
-    let mutable first = uses.Line
-    let mutable search = uses.Line
-    let mutable anchored = false
-
-    while not anchored && search >= 1 do
-        let line = lines.[search - 1]
-        let item = listItemPattern.Match line
-
-        if item.Success then
-            let itemIndent = item.Groups.["indent"].Value.Length
-
-            if itemIndent < uses.Indent then
-                first <- search
-                dashIndent <- itemIndent
-                anchored <- true
-
-        search <- search - 1
-
-    let block = ResizeArray<int * string>()
-    let mutable lineIndex = first
-    let mutable broken = false
-
-    while not broken && lineIndex <= lines.Length do
-        let line = lines.[lineIndex - 1]
-
-        if lineIndex > first && line.Trim() <> "" then
-            let indent = line.Length - line.TrimStart([| ' '; '\t' |]).Length
-
-            if indent <= dashIndent then
-                broken <- true
-
-        if not broken then
-            block.Add(lineIndex, line)
-
-        lineIndex <- lineIndex + 1
-
-    List.ofSeq block
+    references
+    |> Seq.sortBy (fun item -> item.Line)
+    |> List.ofSeq
 
 /// Every pinning finding for one workflow's parsed references.
 let private checkWorkflowText
     (path: string)
     (references: UsesReference list)
-    (ignoredOwners: Set<string>)
     : Finding list =
     [ for uses in references do
-          if
-              not uses.IsLocal
-              && not (ignoredOwners.Contains(uses.Reference.Split([| '/' |], 2).[0]))
-          then
+          if not uses.IsLocal then
               if not (pinnedReferencePattern.IsMatch uses.Reference) then
                   yield
                       { Path = path
@@ -211,7 +184,6 @@ let private checkWorkflowText
 let private checkToolingPins
     (path: string)
     (references: UsesReference list)
-    (lines: string array)
     (repositoryRoot: string)
     : Finding list =
     let findings = ResizeArray<Finding>()
@@ -220,16 +192,17 @@ let private checkToolingPins
         references
         |> List.filter (fun uses ->
             uses.Reference = uvSetupAction
-            || uses.Reference.StartsWith(uvSetupAction + "@"))
+            || uses.Reference.StartsWith(uvSetupAction + "@", StringComparison.Ordinal))
 
     for uses in setupUv do
-        for lineNumber, line in stepBlockLines lines uses do
-            if versionKeyPattern.IsMatch line then
-                findings.Add
-                    { Path = path
-                      Line = lineNumber
-                      Message =
-                        "the setup-uv step must not set 'version:'; the uv version comes from uv.toml's required-version" }
+        match uses.VersionInputLine with
+        | Some lineNumber ->
+            findings.Add
+                { Path = path
+                  Line = lineNumber
+                  Message =
+                    "the setup-uv step must not set 'version:'; the uv version comes from uv.toml's required-version" }
+        | None -> ()
 
     if not setupUv.IsEmpty then
         let uvPinPath = Path.Combine(repositoryRoot, uvPinFileName)
@@ -255,7 +228,6 @@ let private checkToolingPins
 
     List.ofSeq findings
 
-/// The file name of a path, with the repository-relative fallback for a null result.
 let private fileNameOf (path: string) : string = Path.GetFileName path
 
 let private extensionOf (path: string) : string = Path.GetExtension path
@@ -278,18 +250,24 @@ let checkRepository (repositoryRoot: string) : string list * Finding list =
     let findings = ResizeArray<Finding>()
 
     for path in workflowFiles workflowsDirectory do
-        let lines = splitLines (readTextReplacing path)
-        let references = iterUsesReferences (List.ofArray lines)
+        let text = readTextReplacing path
+        let lines = splitLines text
         let name = fileNameOf path
         scanned.Add path
 
-        if releaseWorkflowNames.Contains name then
-            findings.AddRange(checkWorkflowText path references (Set.singleton frozenActionOwner))
-        else
-            findings.AddRange(checkWorkflowText path references Set.empty)
+        match parseYamlDocuments text with
+        | Error message ->
+            findings.Add
+                { Path = path
+                  Line = 1
+                  Message = message }
+        | Ok roots ->
+            let references = collectUsesReferences lines roots
+
+            findings.AddRange(checkWorkflowText path references)
 
             if name = toolingWorkflowName then
-                findings.AddRange(checkToolingPins path references lines repositoryRoot)
+                findings.AddRange(checkToolingPins path references repositoryRoot)
 
     List.ofSeq scanned, List.ofSeq findings
 
@@ -313,7 +291,7 @@ let private helpText =
           "  -h, --help            show this help message and exit"
           "  --verbose             print every scanned workflow file, including files without findings."
           "  --repository-root PATH"
-          "                        repository root (default: resolved from the script location)." ]
+          "                        repository root (default: resolved from the harness location)." ]
 
 let private parseArgs (argv: string list) : Result<CliOptions, string> =
     let rec loop (options: CliOptions) (remaining: string list) =
@@ -330,7 +308,7 @@ let private parseArgs (argv: string list) : Result<CliOptions, string> =
 
     loop { Verbose = false; RepositoryRoot = None; Help = false } argv
 
-/// Run the check writing to the supplied writers. Returns the Python exit code:
+/// Run the check writing to the supplied writers. Returns:
 /// 0 all checks pass, 1 findings, 2 environment or usage failure.
 let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int =
     match parseArgs argv with
@@ -344,11 +322,11 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int
     | Ok options ->
         let repositoryRoot =
             match options.RepositoryRoot with
-            | Some root -> Path.GetFullPath root
+            | Some root -> canonicalPath root
             | None ->
-                match tryFindRoot () with
+                match tryFindRootFromHarnessLocation () with
                 | Some root -> root
-                | None -> Environment.CurrentDirectory
+                | None -> canonicalPath Environment.CurrentDirectory
 
         let workflowsDirectory = Path.Combine(repositoryRoot, ".github", "workflows")
 
@@ -380,6 +358,6 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int
 
                 0
 
-/// Entry point mirroring check_action_pins.py's main().
+/// Entry point.
 let main (argv: string array) : int =
     mainWith Console.Out Console.Error (List.ofArray argv)

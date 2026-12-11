@@ -132,6 +132,7 @@ type PipelineTests() =
             Assert.Equal(fixture.Root, cwd)
         use document = JsonDocument.Parse stdout
         let report = document.RootElement
+        Assert.Equal(1, report.GetProperty("schema_version").GetInt32())
         Assert.Equal("passed", report.GetProperty("status").GetString())
         Assert.False(report.GetProperty("releaseEvidence").GetBoolean())
         Assert.Equal(JsonValueKind.Null, report.GetProperty("failedStep").ValueKind)

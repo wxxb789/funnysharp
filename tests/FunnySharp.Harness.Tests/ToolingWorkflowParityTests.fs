@@ -5,6 +5,7 @@ module FunnySharp.Harness.Tests.ToolingWorkflowParityTests
 
 open System
 open System.IO
+open System.Text.RegularExpressions
 open Xunit
 open YamlDotNet.RepresentationModel
 open FunnySharp.Harness.Tests.Support
@@ -19,8 +20,11 @@ let private parseDocument (text: string) : YamlNode =
 
     stream.Documents.[0].RootNode
 
-let private workflow () : YamlNode =
-    parseDocument (File.ReadAllText(Path.Combine(repositoryRoot (), ".github", "workflows", "tooling.yml")))
+let private workflowFile (name: string) : YamlNode =
+    parseDocument (File.ReadAllText(Path.Combine(repositoryRoot (), ".github", "workflows", name)))
+
+let private workflow () : YamlNode = workflowFile "tooling.yml"
+let private releaseWorkflow () : YamlNode = workflowFile "release.yml"
 
 let private mapping (node: YamlNode) : YamlMappingNode =
     match node with
@@ -51,6 +55,30 @@ let private requiredChild (key: string) (map: YamlMappingNode) : YamlNode =
     match child key map with
     | Some node -> node
     | None -> failwithf "tooling.yml is missing the YAML key '%s'" key
+
+let private pinnedShaPattern = Regex(@"^[^/@\s]+/[^/@\s]+@[0-9a-f]{40}$")
+
+let private unpinnedUsesIn (workflowName: string) (root: YamlNode) : string list =
+    let violations = ResizeArray<string>()
+
+    let rec walk (node: YamlNode) =
+        match node with
+        | :? YamlMappingNode as map ->
+            match child "uses" map |> Option.map scalar with
+            | Some uses when not (uses.StartsWith("./", StringComparison.Ordinal)) ->
+                if not (pinnedShaPattern.IsMatch(uses.Trim())) then
+                    violations.Add(sprintf "%s: unpinned uses '%s'" workflowName uses)
+            | _ -> ()
+
+            for pair in map.Children do
+                walk pair.Value
+        | :? YamlSequenceNode as sequence ->
+            for item in sequence.Children do
+                walk item
+        | _ -> ()
+
+    walk root
+    List.ofSeq violations
 
 let private jobNamed (name: string) : YamlMappingNode =
     workflow () |> mapping |> requiredChild "jobs" |> mapping |> requiredChild name |> mapping
@@ -118,13 +146,16 @@ let private jobProblems (name: string) (job: YamlMappingNode) : string list =
 
     List.ofSeq problems
 
-/// Disabled jobs/steps and continue-on-error entries would let the gate report
-/// green without running the checks.
-let private gateViolations (root: YamlNode) : string list =
+/// Disabled jobs/steps and continue-on-error entries would let a workflow report
+/// green without running its checks.
+let private workflowViolations (jobNames: string list) (root: YamlNode) : string list =
     let jobs = mapping root |> requiredChild "jobs" |> mapping
 
-    [ "tooling"; "tooling-gate" ]
+    jobNames
     |> List.collect (fun name -> jobProblems name (mapping (requiredChild name jobs)))
+
+let private gateViolations (root: YamlNode) : string list =
+    workflowViolations [ "tooling"; "tooling-gate" ] root
 
 let private mutationWorkflow (jobExtra: string) (stepExtra: string) : string =
     String.concat
@@ -199,6 +230,51 @@ type ToolingWorkflowParityTests() =
     [<Fact>]
     member _.GateJobsAndStepsAreEnabled() =
         Assert.Equal<string list>([], gateViolations (workflow ()))
+
+    [<Fact>]
+    member _.ToolingWorkflowPinsEveryRemoteActionToAFullSha() =
+        Assert.Equal<string list>([], unpinnedUsesIn "tooling.yml" (workflow ()))
+
+type ReleaseWorkflowParityTests() =
+    let releaseJobNamed (name: string) : YamlMappingNode =
+        releaseWorkflow () |> mapping |> requiredChild "jobs" |> mapping |> requiredChild name |> mapping
+
+    [<Fact>]
+    member _.ReleaseWorkflowRunsThroughHarnessPipelines() =
+        for name in [ "win-x64"; "linux-x64"; "osx-arm64" ] do
+            let calls = harnessCalls (releaseJobNamed name)
+            Assert.True(calls |> List.exists (fun call -> call.Contains("-p release")), sprintf "job '%s' must call -p release" name)
+
+        for name in [ "linux-x64"; "osx-arm64" ] do
+            let calls = harnessCalls (releaseJobNamed name)
+            Assert.True(calls |> List.exists (fun call -> call.Contains("-p compatibility")), sprintf "job '%s' must call -p compatibility" name)
+
+    [<Fact>]
+    member _.ReleaseWorkflowIsManualDispatchOnlyWithoutPrivilegedTriggers() =
+        let triggers = releaseWorkflow () |> mapping |> requiredChild "on" |> mapping
+        let names = triggers.Children |> Seq.map (fun pair -> scalar pair.Key) |> List.ofSeq
+        Assert.Equal<string list>([ "workflow_dispatch" ], names)
+
+    [<Fact>]
+    member _.ReleaseWorkflowJobsAndStepsAreEnabled() =
+        Assert.Equal<string list>(
+            [],
+            workflowViolations [ "win-x64"; "linux-x64"; "osx-arm64"; "publish-nuget" ] (releaseWorkflow ())
+        )
+
+    [<Fact>]
+    member _.ReleaseWorkflowPinsEveryRemoteActionToAFullSha() =
+        Assert.Equal<string list>([], unpinnedUsesIn "release.yml" (releaseWorkflow ()))
+
+    [<Fact>]
+    member _.UnpinnedActionInAnyWorkflowIsRejected() =
+        let bad =
+            parseDocument
+                "name: bad\non:\n  workflow_dispatch:\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n"
+
+        let violations = unpinnedUsesIn "bad.yml" bad
+        Assert.Single(violations) |> ignore
+        Assert.Contains("actions/checkout@v4", violations.Head)
 
 type GateMutationTests() =
     [<Theory>]

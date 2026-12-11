@@ -51,6 +51,9 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Install gitleaks
+        uses: ./.github/actions/install-gitleaks
+
       - name: Prepare the tooling log directory
         run: mkdir -p "$RUNNER_TEMP/tooling-logs"
 

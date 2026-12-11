@@ -395,12 +395,9 @@ let defaultRepositoryRootFrom (startDirectory: string) : Result<string, string> 
     | None -> Error(Path.GetFullPath startDirectory)
 
 let private resolveDefaultRoot () : Result<string, string> =
-    match defaultRepositoryRootFrom AppContext.BaseDirectory with
-    | Ok root -> Ok root
-    | Error _ ->
-        match tryFindRoot () with
-        | Some root -> Ok root
-        | None -> Error(Path.GetFullPath AppContext.BaseDirectory)
+    match tryFindRootFromHarnessLocation () with
+    | Some root -> Ok root
+    | None -> Error(harnessLocation ())
 
 /// Run the verifier against the supplied writers with an injectable default-root
 /// resolver (so the default-root failure path is testable).

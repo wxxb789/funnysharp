@@ -13,7 +13,6 @@ module FunnySharp.Harness.VerticalSlice
 // Exit codes: 0 pass, 1 check failure, 2 environment or usage failure.
 
 open System
-open System.Diagnostics
 open System.IO
 open System.Text
 open System.Text.Json
@@ -114,50 +113,8 @@ let runStepProcess
     match command with
     | [] -> invalidArg "command" "the command list must not be empty"
     | exe :: args ->
-        let guardedArguments = MsBuild.argumentsFor exe args
-        let guardedEnvironment = MsBuild.listEnvironmentFor exe args environment
-        use proc = new Process()
-        let info = ProcessStartInfo exe
-        info.UseShellExecute <- false
-        info.RedirectStandardOutput <- true
-        info.RedirectStandardError <- true
-        info.WorkingDirectory <- workingDirectory
-
-        for arg in guardedArguments do
-            info.ArgumentList.Add arg
-
-        for key, value in guardedEnvironment do
-            info.Environment.[key] <- value
-
-        proc.StartInfo <- info
-
-        if not (proc.Start()) then
-            failwithf "failed to start process '%s'" exe
-
-        let stdoutTask = proc.StandardOutput.ReadToEndAsync()
-        let stderrTask = proc.StandardError.ReadToEndAsync()
-
-        if proc.WaitForExit(timeoutSeconds * 1000) then
-            { ExitCode = proc.ExitCode
-              Stdout = stdoutTask.GetAwaiter().GetResult()
-              Stderr = stderrTask.GetAwaiter().GetResult() }
-        else
-            (try
-                proc.Kill true
-             with _ ->
-                ())
-
-            proc.WaitForExit 5000 |> ignore
-
-            let stdout =
-                try
-                    stdoutTask.GetAwaiter().GetResult()
-                with _ ->
-                    ""
-
-            { ExitCode = stepTimeoutReturnCode
-              Stdout = stdout
-              Stderr = sprintf "step timed out after %ds" timeoutSeconds }
+        let overrides = environment |> List.map (fun (key, value) -> key, Some value)
+        runCaptureBounded (Some workingDirectory) (InheritWith overrides) (TimeSpan.FromSeconds(float timeoutSeconds)) exe args
 
 /// The step runner mainWith uses. Tests replace this to inject canned results.
 let mutable stepRunner =
@@ -410,15 +367,15 @@ let mainWith (stdout: TextWriter) (stderr: TextWriter) (argv: string list) : int
     | Ok options ->
         let repositoryRoot =
             match options.RepositoryRoot with
-            | Some root -> Ok(Path.GetFullPath root)
+            | Some root -> Ok(Repo.canonicalPath root)
             | None ->
-                match Repo.tryFindRoot () with
+                match Repo.tryFindRootFromHarnessLocation () with
                 | Some root -> Ok root
                 | None ->
                     Error(
                         Errors.withExitCode
                             2
-                            (sprintf "%s is not inside a git repository." Environment.CurrentDirectory)
+                            (sprintf "%s is not inside a git repository." (Repo.harnessLocation ()))
                     )
 
         match repositoryRoot with

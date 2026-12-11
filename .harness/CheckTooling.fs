@@ -1,11 +1,14 @@
 module FunnySharp.Harness.CheckTooling
 
-// The lightweight CI tooling gate: the harness project compiles and the
-// repository-wide guards pass. The product build and tests stay in their own CI
-// job, so this pipeline never compiles the shipping projects.
+// The lightweight CI tooling gate: builds the harness project and runs all
+// repository-wide guards in declared order (never fail-fast), reporting per-check
+// timings, slowest-first summary, --list, --json (schema_version: 1), and a
+// unified GATE: PASS / GATE: PASS (partial: ...) / GATE: FAIL footer.
 
 open System
+open System.Diagnostics
 open System.IO
+open System.Text.Json
 open FunnySharp.Harness
 open FunnySharp.Harness.Output
 open FunnySharp.Harness.Proc
@@ -25,12 +28,25 @@ type CheckCommand =
     | ChildProcess of exe: string * args: string list
     | Verifier of run: (TextWriter -> TextWriter -> int)
 
+type CheckSpec =
+    { Id: string
+      Title: string
+      Optional: bool
+      Command: CheckCommand }
+
 type CheckResult =
     { Name: string
-      ExitCode: int }
+      Title: string
+      Status: string // PASS | FAIL | SKIP
+      ExitCode: int
+      Detail: string
+      DurationMs: int64
+      FailureTail: string list }
 
 type CliOptions =
     { RepositoryRoot: string option
+      List: bool
+      Json: bool
       Help: bool }
 
 /// Receives the repository root, the check name and the command; tests replace it with a fake.
@@ -44,28 +60,82 @@ let verifierArguments (name: string) (repositoryRoot: string) : string list =
       "--repository-root"
       repositoryRoot ]
 
-/// The exact scope of the `tooling` CI job, in order.
-let commands (repositoryRoot: string) : (string * CheckCommand) list =
+let private secretsEnv () = environmentMap ()
+
+/// Full check specifications in declared execution order.
+let checkSpecs (repositoryRoot: string) : CheckSpec list =
     let verifier name run =
         Verifier(fun stdout stderr -> run stdout stderr (verifierArguments name repositoryRoot))
 
-    [ "harness-build",
-      ChildProcess(
-          "dotnet",
-          MsBuild.argumentsFor "dotnet" [ "build"; HarnessProject; "-p:RestoreLockedMode=true" ]
-      )
-      "verify-docs-snippets", verifier "verify-docs-snippets" DocsSnippets.mainWith
-      "check-action-pins", verifier "check-action-pins" ActionPins.mainWith
-      "check-file-sizes", verifier "check-file-sizes" FileSizes.mainWith ]
+    let secretsVerifier =
+        Verifier(fun stdout stderr ->
+            let env = secretsEnv ()
+            Secrets.mainWith
+                stdout
+                stderr
+                env
+                (findExecutable "gitleaks")
+                (fun cwd exe args -> runCaptureBounded (Some cwd) (InheritWith []) (TimeSpan.FromSeconds 300.0) exe args)
+                [ "--repository-root"; repositoryRoot ])
+
+    [ { Id = "harness-build"
+        Title = "Build harness project"
+        Optional = false
+        Command =
+          ChildProcess(
+              "dotnet",
+              MsBuild.argumentsFor "dotnet" [ "build"; HarnessProject; "-p:RestoreLockedMode=true" ]
+          ) }
+      { Id = "verify-docs-snippets"
+        Title = "Verify documentation snippets"
+        Optional = false
+        Command = verifier "verify-docs-snippets" DocsSnippets.mainWith }
+      { Id = "check-action-pins"
+        Title = "Check workflow action pins"
+        Optional = false
+        Command = verifier "check-action-pins" ActionPins.mainWith }
+      { Id = "check-file-sizes"
+        Title = "Check tracked file sizes and waivers"
+        Optional = false
+        Command = verifier "check-file-sizes" FileSizes.mainWith }
+      { Id = "check-lockfiles"
+        Title = "Check lockfile feed and hash hygiene"
+        Optional = false
+        Command = verifier "check-lockfiles" LockfileHygiene.mainWith }
+      { Id = "check-secrets"
+        Title = "Scan tracked and non-ignored files with gitleaks"
+        Optional = true
+        Command = secretsVerifier } ]
+
+/// The exact scope of the `tooling` CI job, in order.
+let commands (repositoryRoot: string) : (string * CheckCommand) list =
+    checkSpecs repositoryRoot |> List.map (fun spec -> spec.Id, spec.Command)
+
+let private optionalIds =
+    Set.ofList [ "check-secrets" ]
+
+let private titleMap (repositoryRoot: string) =
+    checkSpecs repositoryRoot |> List.map (fun spec -> spec.Id, spec.Title) |> Map.ofList
 
 let private outputTail (text: string) : string list =
-    let lines = List.ofArray (splitLines (text.Trim('\n')))
+    let lines =
+        splitLines (text.Trim('\n'))
+        |> Array.filter (fun line -> not (String.IsNullOrWhiteSpace line))
+        |> List.ofArray
+
     let count = lines.Length
 
     if count <= OutputTailLines then
         lines
     else
         lines |> List.skip (count - OutputTailLines)
+
+let private summaryLine (text: string) : string =
+    splitLines text
+    |> Array.map (fun line -> line.Trim())
+    |> Array.filter (fun line -> not (String.IsNullOrWhiteSpace line))
+    |> Array.tryLast
+    |> Option.defaultValue ""
 
 /// The production runner: captured children and captured in-process verifiers.
 let runCommand (environment: Map<string, string>) : Runner =
@@ -87,20 +157,20 @@ let runCommand (environment: Map<string, string>) : Runner =
               Stdout = stdout.ToString()
               Stderr = stderr.ToString() }
 
-/// Run the checks in order and stop at the first failure.
+/// Run all checks in declared order (never fail-fast), collecting timings and bounded failure tails.
 let runChecks
     (repositoryRoot: string)
     (checks: (string * CheckCommand) list)
     (runner: Runner)
     (stderr: TextWriter)
-    : CheckResult list * string option =
+    : CheckResult list * string list =
+    let titles = titleMap repositoryRoot
     let results = ResizeArray<CheckResult>()
-    let mutable failed: string option = None
-    let mutable index = 0
-    let items = List.toArray checks
+    let failed = ResizeArray<string>()
 
-    while failed.IsNone && index < items.Length do
-        let name, command = items.[index]
+    for name, command in checks do
+        let title = Map.tryFind name titles |> Option.defaultValue name
+        let sw = Stopwatch.StartNew()
 
         let result =
             try
@@ -110,10 +180,29 @@ let runChecks
                   Stdout = ""
                   Stderr = error.Message }
 
+        sw.Stop()
+        let elapsedMs = sw.ElapsedMilliseconds
+
         if result.ExitCode = 0 then
+            let detail = summaryLine result.Stdout
             results.Add
                 { Name = name
-                  ExitCode = 0 }
+                  Title = title
+                  Status = "PASS"
+                  ExitCode = 0
+                  Detail = if String.IsNullOrEmpty detail then "ok" else detail
+                  DurationMs = elapsedMs
+                  FailureTail = [] }
+        elif result.ExitCode = Secrets.SkipExitCode && optionalIds.Contains name then
+            let reason = summaryLine result.Stdout
+            results.Add
+                { Name = name
+                  Title = title
+                  Status = "SKIP"
+                  ExitCode = 0
+                  Detail = if String.IsNullOrEmpty reason then "skipped" else reason
+                  DurationMs = elapsedMs
+                  FailureTail = [] }
         else
             let tail = outputTail (result.Stdout + "\n" + result.Stderr)
             stderr.WriteLine(sprintf "--- %s output (last %d lines) ---" name OutputTailLines)
@@ -121,35 +210,68 @@ let runChecks
             for line in tail do
                 stderr.WriteLine line
 
+            let detail =
+                match summaryLine result.Stderr with
+                | "" -> sprintf "exit code %d" result.ExitCode
+                | line -> sprintf "exit code %d: %s" result.ExitCode line
+
             results.Add
                 { Name = name
-                  ExitCode = result.ExitCode }
+                  Title = title
+                  Status = "FAIL"
+                  ExitCode = result.ExitCode
+                  Detail = detail
+                  DurationMs = elapsedMs
+                  FailureTail = tail }
 
-            failed <- Some name
+            failed.Add name
 
-        index <- index + 1
+    List.ofSeq results, List.ofSeq failed
 
-    List.ofSeq results, failed
+let private formatSeconds (ms: int64) : string =
+    sprintf "%.1fs" (float ms / 1000.0)
 
-let private usageLine = "usage: check-tooling [-h] [--repository-root PATH]"
+let renderJson (results: CheckResult list) (ok: bool) (partial: string list) : string =
+    let checks =
+        results
+        |> List.map (fun item ->
+            dict [ "id", box item.Name
+                   "status", box item.Status
+                   "detail", box item.Detail
+                   "ms", box item.DurationMs ])
+        |> List.toArray
+
+    let payload =
+        dict [ "schema_version", box 1
+               "ok", box ok
+               "partial", box (List.toArray partial)
+               "checks", box checks ]
+
+    JsonSerializer.Serialize(payload, JsonSerializerOptions(WriteIndented = true))
+
+let private usageLine = "usage: check-tooling [-h] [--list] [--json] [--repository-root PATH]"
 
 let private helpText =
     String.concat
         "\n"
         [ usageLine
           ""
-          "Run the lightweight CI tooling checks: build the harness project, verify documentation snippets, check workflow action pins and check tracked file sizes."
+          "Run the lightweight CI tooling checks in declared order: harness build, documentation snippets, action pins, tracked file sizes, lockfile hygiene, and gitleaks secret scan."
           ""
           "options:"
           "  -h, --help            show this help message and exit"
+          "  --list                list check ids and exit"
+          "  --json                emit machine-readable JSON (schema_version: 1)"
           "  --repository-root PATH"
-          "                        repository root (default: resolved from the current directory)." ]
+          "                        repository root (default: resolved from the harness location)." ]
 
 let private parseArgs (argv: string list) : Result<CliOptions, string> =
     let rec loop (options: CliOptions) (remaining: string list) =
         match remaining with
         | [] -> Ok options
         | "-h" :: _ | "--help" :: _ -> Ok { options with Help = true }
+        | "--list" :: rest -> loop { options with List = true } rest
+        | "--json" :: rest -> loop { options with Json = true } rest
         | "--repository-root" :: value :: rest ->
             if String.IsNullOrWhiteSpace value || value.StartsWith "-" then
                 Error "argument --repository-root: expected one argument"
@@ -165,7 +287,7 @@ let private parseArgs (argv: string list) : Result<CliOptions, string> =
                 loop { options with RepositoryRoot = Some value } rest
         | arg :: _ -> Error("unrecognized argument: " + arg)
 
-    loop { RepositoryRoot = None; Help = false } argv
+    loop { RepositoryRoot = None; List = false; Json = false; Help = false } argv
 
 /// Run the pipeline writing to the supplied writers with an injectable check runner.
 let mainWith
@@ -186,7 +308,7 @@ let mainWith
     | Ok options ->
         let repositoryRoot =
             match options.RepositoryRoot with
-            | Some root -> Ok(Path.GetFullPath root)
+            | Some root -> Ok(canonicalPath root)
             | None ->
                 match tryFindRootFromHarnessLocation () with
                 | Some root -> Ok root
@@ -206,21 +328,61 @@ let mainWith
             stderr.WriteLine "  Remediation: run this pipeline from a FunnySharp checkout or pass --repository-root <path>."
             2
         | Ok root ->
-            let results, failed = runChecks root (commands root) runner stderr
+            let specs = checkSpecs root
 
-            for result in results do
-                if result.ExitCode = 0 then
-                    stdout.WriteLine("PASS " + result.Name)
-                else
-                    stdout.WriteLine(sprintf "FAIL %s (exit code %d)" result.Name result.ExitCode)
+            if options.List then
+                for spec in specs do
+                    let qualifier = if spec.Optional then "optional" else "required"
+                    stdout.WriteLine(sprintf "%s\t%s\t%s" spec.Id qualifier spec.Title)
 
-            match failed with
-            | None ->
-                stdout.WriteLine "check-tooling passed."
                 0
-            | Some name ->
-                stdout.WriteLine(sprintf "check-tooling failed at '%s'." name)
-                1
+            else
+                let checkList = specs |> List.map (fun spec -> spec.Id, spec.Command)
+                let results, failed = runChecks root checkList runner (if options.Json then TextWriter.Null else stderr)
+
+                if results.IsEmpty then
+                    stderr.WriteLine "ERROR: zero checks executed."
+                    1
+                else
+                    let partial =
+                        results
+                        |> List.filter (fun r -> r.Status = "SKIP")
+                        |> List.map (fun r -> r.Name)
+
+                    let ok = failed.IsEmpty
+
+                    if options.Json then
+                        stdout.WriteLine(renderJson results ok partial)
+                    else
+                        for result in results do
+                            stdout.WriteLine(
+                                sprintf
+                                    "%s  %s (%s) [%s]"
+                                    (result.Status.PadRight 4)
+                                    result.Name
+                                    result.Detail
+                                    (formatSeconds result.DurationMs)
+                            )
+
+                        stdout.WriteLine ""
+                        stdout.WriteLine "Timing (slowest first):"
+
+                        for item in results |> List.sortByDescending (fun r -> r.DurationMs) do
+                            stdout.WriteLine(sprintf "  %s  %s" (formatSeconds item.DurationMs) item.Name)
+
+                        let passedCount = results |> List.filter (fun r -> r.Status = "PASS") |> List.length
+                        let failedCount = failed.Length
+                        let skippedCount = partial.Length
+                        stdout.WriteLine(sprintf "%d passed, %d failed, %d skipped" passedCount failedCount skippedCount)
+
+                        if not ok then
+                            stdout.WriteLine "GATE: FAIL"
+                        elif partial.IsEmpty then
+                            stdout.WriteLine "GATE: PASS"
+                        else
+                            stdout.WriteLine(sprintf "GATE: PASS (partial: %s)" (String.concat ", " partial))
+
+                    if ok then 0 else 1
 
 /// CLI entry point.
 let main (argv: string array) : int =

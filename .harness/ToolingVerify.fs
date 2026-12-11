@@ -93,47 +93,7 @@ let mutable docsVerifier: (string -> ProcessResult) option = None
 
 /// Resolve a command on PATH; honour executable bits on POSIX.
 let findExecutable (name: string) (env: Map<string, string>) : string option =
-    let path =
-        match Map.tryFind "PATH" env with
-        | Some value -> value
-        | None -> Map.tryFind "Path" env |> Option.defaultValue ""
-
-    let extensions =
-        if OperatingSystem.IsWindows() then
-            let pathext =
-                defaultArg (Option.ofObj (Environment.GetEnvironmentVariable "PATHEXT")) ".EXE;.CMD;.BAT;.COM"
-
-            (if String.IsNullOrEmpty pathext then ".EXE;.CMD;.BAT;.COM" else pathext).Split(';')
-        else
-            [||]
-
-    let isExecutable (candidate: string) =
-        if not (File.Exists candidate) then
-            false
-        elif OperatingSystem.IsWindows() then
-            true
-        else
-            try
-                let mode = File.GetUnixFileMode candidate
-
-                mode.HasFlag UnixFileMode.UserExecute
-                || mode.HasFlag UnixFileMode.GroupExecute
-                || mode.HasFlag UnixFileMode.OtherExecute
-            with _ ->
-                true
-
-    let tryDirectory (directory: string) =
-        let baseDirectory = if directory = "" then "." else directory
-
-        let candidates =
-            if OperatingSystem.IsWindows() then
-                [ for extension in extensions -> Path.Combine(baseDirectory, name + extension) ]
-            else
-                [ Path.Combine(baseDirectory, name) ]
-
-        candidates |> List.tryFind isExecutable
-
-    path.Split(Path.PathSeparator) |> Array.tryPick tryDirectory
+    Proc.findExecutable name env
 
 /// Check the prerequisites this pre-check can verify without running dotnet.
 let environmentProblems (env: Map<string, string>) : EnvironmentProblem list =
@@ -376,7 +336,8 @@ let reportJson (report: Report) : string =
         |> List.toArray
 
     let payload =
-        dict [ "tool", box ToolName
+        dict [ "schema_version", box 1
+               "tool", box ToolName
                "status", box report.Status
                "exitCode", box report.ExitCode
                "releaseEvidence", box false
@@ -461,63 +422,7 @@ let runChildProcess
     (env: Map<string, string>)
     (cwd: string)
     : ProcessResult =
-    use proc = new System.Diagnostics.Process()
-
-    // Resolve against the child PATH, not the parent environment.
-    let resolvedExe =
-        match findExecutable exe env with
-        | Some path -> path
-        | None -> exe
-
-    let guardedArguments = MsBuild.argumentsFor resolvedExe args
-    let guardedEnvironment = MsBuild.environmentFor resolvedExe args env
-    let info = System.Diagnostics.ProcessStartInfo resolvedExe
-    info.UseShellExecute <- false
-    info.RedirectStandardOutput <- true
-    info.RedirectStandardError <- true
-    info.WorkingDirectory <- cwd
-
-    for arg in guardedArguments do
-        info.ArgumentList.Add arg
-
-    info.Environment.Clear()
-
-    for KeyValue(key, value) in guardedEnvironment do
-        info.Environment.[key] <- value
-
-    proc.StartInfo <- info
-
-    if not (proc.Start()) then
-        invalidOp (sprintf "failed to start process '%s'" exe)
-
-    let stdout = proc.StandardOutput.ReadToEndAsync()
-    let stderr = proc.StandardError.ReadToEndAsync()
-
-    // A hung child must fail this gate step in bounded time (600s), never hang
-    // it indefinitely: kill the whole process tree and report exit 124.
-    let exitCode =
-        if proc.WaitForExit(600_000) then
-            proc.ExitCode
-        else
-            (try
-                proc.Kill true
-             with _ ->
-                ())
-
-            proc.WaitForExit 5_000 |> ignore
-            124
-
-    // After a timeout the killed tree normally closes the pipes, but a leaked
-    // grandchild can still hold them; never block past a bounded wait.
-    let readBounded (task: System.Threading.Tasks.Task<string>) =
-        try
-            if task.Wait 5_000 then task.Result else ""
-        with _ ->
-            ""
-
-    { ExitCode = exitCode
-      Stdout = readBounded stdout
-      Stderr = readBounded stderr }
+    Proc.runCaptureBounded (Some cwd) (ReplaceWith env) (TimeSpan.FromSeconds 600.0) exe args
 
 let private usageLine =
     "usage: verify-tooling [-h] [--repository-root PATH] [--json] [--skip-docs] [--skip-format]"
@@ -583,16 +488,19 @@ let mainWith
 
         let repositoryRoot =
             match options.RepositoryRoot with
-            | Some root -> Ok(Path.GetFullPath root)
+            | Some root -> Ok(canonicalPath root)
             | None ->
                 match tryFindRootFrom startDirectory with
                 | Some root -> Ok root
                 | None ->
-                    Error(
-                        sprintf
-                            "'%s' is not inside a FunnySharp checkout; the repository root could not be found."
-                            startDirectory
-                    )
+                    match tryFindRootFromHarnessLocation () with
+                    | Some root -> Ok root
+                    | None ->
+                        Error(
+                            sprintf
+                                "'%s' is not inside a FunnySharp checkout; the repository root could not be found."
+                                startDirectory
+                        )
 
         match repositoryRoot with
         | Error summary ->
