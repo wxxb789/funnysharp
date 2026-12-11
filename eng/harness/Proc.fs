@@ -4,6 +4,7 @@ module FunnySharp.Harness.Proc
 // ArgumentList so no caller ever builds a shell string.
 
 open System
+open System.Collections
 open System.Diagnostics
 open System.Text
 open FunnySharp.Harness.Output
@@ -13,6 +14,13 @@ type ProcessResult =
     { ExitCode: int
       Stdout: string
       Stderr: string }
+
+/// The current process environment as a map, for child environments built from it.
+let environmentMap () : Map<string, string> =
+    Environment.GetEnvironmentVariables()
+    |> Seq.cast<DictionaryEntry>
+    |> Seq.map (fun entry -> string entry.Key, string entry.Value)
+    |> Map.ofSeq
 
 let private createStartInfo
     (exe: string)

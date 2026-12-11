@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -26,6 +27,10 @@
   <ItemGroup>
     <Compile Include="Support.fs" />
     <Compile Include="ProgramTests.fs" />
+    <Compile Include="MsBuildTests.fs" />
+    <Compile Include="CheckToolingTests.fs" />
+    <Compile Include="CiGateTests.fs" />
+    <Compile Include="ToolingWorkflowParityTests.fs" />
     <Compile Include="ConcurrencyOracleTests.fs" />
     <Compile Include="ApiBaselineTests.fs" />
     <Compile Include="CheckActionPinsTests.fs" />

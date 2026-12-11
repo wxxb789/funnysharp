@@ -150,7 +150,9 @@ let commandForStep (step: string) (repositoryRoot: string) : StepCommand =
     | "build" ->
         ChildProcess(
             "dotnet",
-            [ "build"; "FunnySharp.slnx"; "--configuration"; "Release"; "--no-restore" ]
+            MsBuild.argumentsFor
+                "dotnet"
+                [ "build"; "FunnySharp.slnx"; "--configuration"; "Release"; "--no-restore" ]
         )
     | "test" ->
         ChildProcess(
@@ -467,18 +469,20 @@ let runChildProcess
         | Some path -> path
         | None -> exe
 
+    let guardedArguments = MsBuild.argumentsFor resolvedExe args
+    let guardedEnvironment = MsBuild.environmentFor resolvedExe args env
     let info = System.Diagnostics.ProcessStartInfo resolvedExe
     info.UseShellExecute <- false
     info.RedirectStandardOutput <- true
     info.RedirectStandardError <- true
     info.WorkingDirectory <- cwd
 
-    for arg in args do
+    for arg in guardedArguments do
         info.ArgumentList.Add arg
 
     info.Environment.Clear()
 
-    for KeyValue(key, value) in env do
+    for KeyValue(key, value) in guardedEnvironment do
         info.Environment.[key] <- value
 
     proc.StartInfo <- info
@@ -503,15 +507,17 @@ let runChildProcess
             proc.WaitForExit 5_000 |> ignore
             124
 
-    { ExitCode = exitCode
-      Stdout = stdout.GetAwaiter().GetResult()
-      Stderr = stderr.GetAwaiter().GetResult() }
+    // After a timeout the killed tree normally closes the pipes, but a leaked
+    // grandchild can still hold them; never block past a bounded wait.
+    let readBounded (task: System.Threading.Tasks.Task<string>) =
+        try
+            if task.Wait 5_000 then task.Result else ""
+        with _ ->
+            ""
 
-let private environmentMap () : Map<string, string> =
-    Environment.GetEnvironmentVariables()
-    |> Seq.cast<System.Collections.DictionaryEntry>
-    |> Seq.map (fun entry -> string entry.Key, string entry.Value)
-    |> Map.ofSeq
+    { ExitCode = exitCode
+      Stdout = readBounded stdout
+      Stderr = readBounded stderr }
 
 let private usageLine =
     "usage: verify-tooling [-h] [--repository-root PATH] [--json] [--skip-docs] [--skip-format]"
@@ -652,7 +658,7 @@ let mainWith
 /// CLI entry point.
 let main (argv: string array) : int =
     let collaborators =
-        { Env = environmentMap ()
+        { Env = FunnySharp.Harness.Proc.environmentMap ()
           Runner =
             fun command childEnv cwd ->
                 match command with

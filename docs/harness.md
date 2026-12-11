@@ -49,9 +49,10 @@ Heavy checks — package/platform/AOT scenarios, the full pre-check, evaluation 
 and benchmarks — are **manual only**. The only automatic full-suite run is the
 `product` PR job's solution build and unit tests. Do not run the heavy checks
 automatically during Agent development.
-`release.yml` is workflow-dispatch only. Automatic tooling CI builds the harness,
-checks snippets/action references and tracked-file sizes, and a `product` job builds
-the full solution and runs every unit-test project; its aggregate `tooling-gate`
+`release.yml` is workflow-dispatch only. Automatic tooling CI calls
+`-p check-tooling` on every supported operating system; a separate `product` job
+builds the full solution and runs every unit-test project, and the aggregate
+`tooling-gate` job calls `-p check-ci-results` to classify both results. That gate
 gates ordinary PR merges, not release acceptance. It never runs the full pre-check,
 package consumers, trimming, Native AOT or benchmarks. `--offline` was removed
 because its old UV flag did not control .NET network access. Use native restore
@@ -69,6 +70,8 @@ options and an already-restored build as needed.
 | `verify-docs-snippets` | Compare guide samples with compiling source regions. |
 | `verify-api-baseline` | Compare the reflected public API with its committed baseline. |
 | `verify-tooling` | Run contributor checks, not a release. |
+| `check-tooling` | Run the lightweight CI tooling checks: harness build, docs snippets, action pins, tracked file sizes. |
+| `check-ci-results` | Classify the tooling matrix and product job results as pass, code failure or runner-infrastructure cancellation. |
 | `generate-inventory` | Generate API inventories. |
 | `vertical-slice` | Exercise package-only application consumers and their comparison. |
 | `verify-performance` | Check measured allocations against policy budgets. |

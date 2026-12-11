@@ -229,6 +229,8 @@ let private runChildProcess
     (extraEnvironment: Map<string, string>)
     (workingDirectory: string)
     : ProcessResult =
+    let guardedArguments = MsBuild.argumentsFor exe arguments
+    let guardedEnvironment = MsBuild.environmentFor exe arguments extraEnvironment
     use proc = new Process()
     let info = ProcessStartInfo exe
     info.UseShellExecute <- false
@@ -236,10 +238,10 @@ let private runChildProcess
     info.RedirectStandardError <- true
     info.WorkingDirectory <- workingDirectory
 
-    for argument in arguments do
+    for argument in guardedArguments do
         info.ArgumentList.Add argument
 
-    for entry in extraEnvironment do
+    for entry in guardedEnvironment do
         info.Environment.[entry.Key] <- entry.Value
 
     proc.StartInfo <- info

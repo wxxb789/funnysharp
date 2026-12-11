@@ -1,0 +1,51 @@
+{
+  "total_count": 4,
+  "jobs": [
+    {
+      "id": 57147700001,
+      "run_id": 16422444444,
+      "name": "tooling (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 12",
+      "steps": [
+        { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1 },
+        { "name": "Run the tooling checks", "status": "completed", "conclusion": "success", "number": 2 }
+      ]
+    },
+    {
+      "id": 57147700002,
+      "run_id": 16422444444,
+      "name": "tooling (windows-2025)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "runner_name": "GitHub Actions 4",
+      "steps": [
+        { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1 },
+        { "name": "Checkout", "status": "completed", "conclusion": "success", "number": 2 },
+        { "name": "Set up .NET", "status": "completed", "conclusion": "success", "number": 3 },
+        { "name": "Run the tooling checks", "status": "completed", "conclusion": "success", "number": 4 }
+      ]
+    },
+    {
+      "id": 57147700003,
+      "run_id": 16422444444,
+      "name": "tooling (macos-15)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 57147700004,
+      "run_id": 16422444444,
+      "name": "product (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 9",
+      "steps": [
+        { "name": "Run the product tests", "status": "completed", "conclusion": "success", "number": 1 }
+      ]
+    }
+  ]
+}

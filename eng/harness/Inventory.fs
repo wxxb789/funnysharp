@@ -244,16 +244,18 @@ let private defaultRunner : CommandRunner =
         match argv with
         | [] -> raise (InvalidOperationException "empty command")
         | exe :: arguments ->
+            let guardedArguments = MsBuild.argumentsFor exe arguments
+            let guardedEnvironment = MsBuild.environmentFor exe arguments env
             let info = ProcessStartInfo exe
             info.UseShellExecute <- false
             info.RedirectStandardOutput <- true
             info.RedirectStandardError <- true
             info.Environment.Clear()
 
-            for KeyValue(key, value) in env do
+            for KeyValue(key, value) in guardedEnvironment do
                 info.Environment.[key] <- value
 
-            for argument in arguments do
+            for argument in guardedArguments do
                 info.ArgumentList.Add argument
 
             use proc = new Process()

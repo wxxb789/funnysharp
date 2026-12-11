@@ -68,6 +68,8 @@ let private runProcessWithEnv
     match command with
     | [] -> invalidArg "command" "the command list must not be empty"
     | exe :: args ->
+        let guardedArguments = MsBuild.argumentsFor exe args
+        let guardedEnvironment = MsBuild.listEnvironmentFor exe args environment
         use proc = new Process()
         let info = ProcessStartInfo exe
         info.UseShellExecute <- false
@@ -77,10 +79,10 @@ let private runProcessWithEnv
         info.StandardOutputEncoding <- UTF8Encoding(false)
         info.StandardErrorEncoding <- UTF8Encoding(false)
 
-        for arg in args do
+        for arg in guardedArguments do
             info.ArgumentList.Add arg
 
-        for key, value in environment do
+        for key, value in guardedEnvironment do
             info.Environment.[key] <- value
 
         proc.StartInfo <- info
