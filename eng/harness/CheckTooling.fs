@@ -36,19 +36,27 @@ type CliOptions =
 /// Receives the repository root, the check name and the command; tests replace it with a fake.
 type Runner = string -> string -> CheckCommand -> ProcessResult
 
+/// Arguments for one in-process verifier; the action-pin check reports every
+/// scanned workflow like build.fsx's direct command does.
+let verifierArguments (name: string) (repositoryRoot: string) : string list =
+    [ if name = "check-action-pins" then
+          "--verbose"
+      "--repository-root"
+      repositoryRoot ]
+
 /// The exact scope of the `tooling` CI job, in order.
 let commands (repositoryRoot: string) : (string * CheckCommand) list =
-    let verifier run =
-        Verifier(fun stdout stderr -> run stdout stderr [ "--repository-root"; repositoryRoot ])
+    let verifier name run =
+        Verifier(fun stdout stderr -> run stdout stderr (verifierArguments name repositoryRoot))
 
     [ "harness-build",
       ChildProcess(
           "dotnet",
           MsBuild.argumentsFor "dotnet" [ "build"; HarnessProject; "-p:RestoreLockedMode=true" ]
       )
-      "verify-docs-snippets", verifier DocsSnippets.mainWith
-      "check-action-pins", verifier ActionPins.mainWith
-      "check-file-sizes", verifier FileSizes.mainWith ]
+      "verify-docs-snippets", verifier "verify-docs-snippets" DocsSnippets.mainWith
+      "check-action-pins", verifier "check-action-pins" ActionPins.mainWith
+      "check-file-sizes", verifier "check-file-sizes" FileSizes.mainWith ]
 
 let private outputTail (text: string) : string list =
     let lines = List.ofArray (splitLines (text.Trim('\n')))
@@ -180,14 +188,17 @@ let mainWith
             match options.RepositoryRoot with
             | Some root -> Ok(Path.GetFullPath root)
             | None ->
-                match tryFindRootFrom startDirectory with
+                match tryFindRootFromHarnessLocation () with
                 | Some root -> Ok root
                 | None ->
-                    Error(
-                        sprintf
-                            "'%s' is not inside a FunnySharp checkout; the repository root could not be found."
-                            startDirectory
-                    )
+                    match tryFindRootFrom startDirectory with
+                    | Some root -> Ok root
+                    | None ->
+                        Error(
+                            sprintf
+                                "'%s' is not inside a FunnySharp checkout; the repository root could not be found."
+                                startDirectory
+                        )
 
         match repositoryRoot with
         | Error message ->

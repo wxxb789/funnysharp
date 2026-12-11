@@ -1,10 +1,15 @@
 module FunnySharp.Harness.Tests.CheckToolingTests
 
+open System
 open System.IO
 open Xunit
 open FunnySharp.Harness.Proc
+open FunnySharp.Harness.Repo
 open FunnySharp.Harness.CheckTooling
 open FunnySharp.Harness.Tests.Support
+
+let private samePath (expected: string) (actual: string) : bool =
+    String.Equals(Path.GetFullPath expected, Path.GetFullPath actual, System.StringComparison.OrdinalIgnoreCase)
 
 /// One fake runner that records the check names and serves configured exit codes.
 type private Fixture() =
@@ -20,9 +25,9 @@ type private Fixture() =
         use stdout = new StringWriter()
         use stderr = new StringWriter()
 
-        let runner repositoryRoot name _command =
+        let runner root name _command =
             calls.Add name
-            Assert.Equal(temp.Path, repositoryRoot)
+            Assert.True(samePath (repositoryRoot ()) root, sprintf "expected the harness checkout root, got '%s'" root)
             { ExitCode = outcome name
               Stdout = "output from " + name
               Stderr = "" }
@@ -64,6 +69,25 @@ type CommandShapeTests() =
               "eng/harness/FunnySharp.Harness.fsproj"
               "-p:RestoreLockedMode=true" ],
             args
+        )
+
+    [<Fact>]
+    member _.VerifierArgumentsMatchTheDirectCommands() =
+        let root = repositoryRoot ()
+
+        Assert.Equal<string list>(
+            [ "--verbose"; "--repository-root"; root ],
+            verifierArguments "check-action-pins" root
+        )
+
+        Assert.Equal<string list>(
+            [ "--repository-root"; root ],
+            verifierArguments "verify-docs-snippets" root
+        )
+
+        Assert.Equal<string list>(
+            [ "--repository-root"; root ],
+            verifierArguments "check-file-sizes" root
         )
 
     [<Fact>]
@@ -119,13 +143,31 @@ type PipelineTests() =
         Assert.Empty(fixture.Calls)
 
     [<Fact>]
-    member _.MissingCheckoutIsEnvironmentFailure() =
+    member _.ResolvesTheCheckoutFromAForeignWorkingDirectory() =
         use orphan = new TempDirectory()
         use stdout = new StringWriter()
         use stderr = new StringWriter()
-        let code = mainWith stdout stderr orphan.Path [] (fun _ _ _ -> failwith "must not run a check")
-        Assert.Equal(2, code)
-        Assert.Contains("repository root could not be found", stderr.ToString())
+        let mutable seen = None
+
+        let code =
+            mainWith stdout stderr orphan.Path [] (fun root _ _ ->
+                seen <- Some root
+                { ExitCode = 0; Stdout = ""; Stderr = "" })
+
+        Assert.Equal(0, code)
+        Assert.True(Path.GetFullPath orphan.Path <> Path.GetFullPath(repositoryRoot ()))
+
+        match seen with
+        | Some root -> Assert.True(samePath (repositoryRoot ()) root)
+        | None -> Assert.Fail "the pipeline did not resolve a repository root"
+
+        Assert.Contains("check-tooling passed.", stdout.ToString())
+
+    [<Fact>]
+    member _.HarnessLocationResolvesTheCheckout() =
+        match tryFindRootFromHarnessLocation () with
+        | Some root -> Assert.True(samePath (repositoryRoot ()) root)
+        | None -> Assert.Fail "the harness location did not resolve a repository root"
 
     [<Fact>]
     member _.ProductionRunnerCapturesInProcessVerifierOutput() =

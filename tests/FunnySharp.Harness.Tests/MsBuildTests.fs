@@ -20,7 +20,6 @@ type MsBuildGuardTests() =
         Assert.Equal<string list>([ "build"; NodeReuseArgument; SharedCompilationArgument; "FunnySharp.slnx" ], arguments)
 
     [<Theory>]
-    [<InlineData("test")>]
     [<InlineData("restore")>]
     [<InlineData("format")>]
     [<InlineData("run")>]
@@ -33,9 +32,16 @@ type MsBuildGuardTests() =
         Assert.Equal<string list>([ "build"; "FunnySharp.slnx" ], argumentsFor "git" [ "build"; "FunnySharp.slnx" ])
 
     [<Fact>]
-    member _.DotnetTestKeepsItsArgumentsBecauseMtpForwardsUnknownSwitches() =
+    member _.DotnetTestWithNoBuildKeepsItsArgumentsBecauseMtpForwardsUnknownSwitches() =
         let arguments = [ "test"; "FunnySharp.slnx"; "--no-build"; "--no-restore" ]
         Assert.Equal<string list>(arguments, argumentsFor "dotnet" arguments)
+
+    [<Fact>]
+    member _.DotnetTestWithoutNoBuildCarriesOnlyTheSharedCompilationSwitch() =
+        Assert.Equal<string list>(
+            [ "test"; SharedCompilationArgument; "FunnySharp.slnx"; "--no-restore" ],
+            argumentsFor "dotnet" [ "test"; "FunnySharp.slnx"; "--no-restore" ]
+        )
 
     [<Fact>]
     member _.CallerSuppliedGuardsAreNotDuplicated() =
@@ -44,17 +50,21 @@ type MsBuildGuardTests() =
 
     [<Fact>]
     member _.EnvironmentGuardAppliesOnlyToGuardedInvocations() =
-        Assert.Equal(
-            Some "1",
-            environmentFor "dotnet" [ "build"; "FunnySharp.slnx" ] Map.empty
-            |> Map.tryFind NodeReuseEnvironmentVariable
-        )
+        let guarded = environmentFor "dotnet" [ "test"; "FunnySharp.slnx" ] Map.empty
+        Assert.Equal<string option>(Some "1", Map.tryFind NodeReuseEnvironmentVariable guarded)
+        Assert.Equal<string option>(Some "1", Map.tryFind ServerEnvironmentVariable guarded)
 
         Assert.True(environmentFor "dotnet" [ "restore"; "FunnySharp.slnx" ] Map.empty |> Map.isEmpty)
 
         let listed =
             listEnvironmentFor "dotnet" [ "test"; "FunnySharp.slnx" ] [ "DOTNET_CLI_UI_LANGUAGE", "en" ]
-            |> List.tryFind (fun (key, _) -> key = NodeReuseEnvironmentVariable)
-            |> Option.map snd
 
-        Assert.Equal(Some "1", listed)
+        Assert.Equal<string option>(
+            Some "1",
+            listed |> List.tryFind (fun (key, _) -> key = NodeReuseEnvironmentVariable) |> Option.map snd
+        )
+
+        Assert.Equal<string option>(
+            Some "1",
+            listed |> List.tryFind (fun (key, _) -> key = ServerEnvironmentVariable) |> Option.map snd
+        )

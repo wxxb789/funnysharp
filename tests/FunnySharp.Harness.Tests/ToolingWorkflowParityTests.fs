@@ -9,15 +9,18 @@ open Xunit
 open YamlDotNet.RepresentationModel
 open FunnySharp.Harness.Tests.Support
 
-let private workflow () : YamlNode =
+let private parseDocument (text: string) : YamlNode =
     let stream = YamlStream()
-    use reader = new StreamReader(Path.Combine(repositoryRoot (), ".github", "workflows", "tooling.yml"))
+    use reader = new StringReader(text)
     stream.Load reader
 
     if stream.Documents.Count <> 1 then
-        failwithf "tooling.yml must contain exactly one YAML document, found %d" stream.Documents.Count
+        failwithf "expected exactly one YAML document, found %d" stream.Documents.Count
 
     stream.Documents.[0].RootNode
+
+let private workflow () : YamlNode =
+    parseDocument (File.ReadAllText(Path.Combine(repositoryRoot (), ".github", "workflows", "tooling.yml")))
 
 let private mapping (node: YamlNode) : YamlMappingNode =
     match node with
@@ -60,6 +63,86 @@ let private runTexts (job: YamlMappingNode) : string list =
 
 let private harnessCalls (job: YamlMappingNode) : string list =
     runTexts job |> List.filter (fun text -> text.Contains("dotnet fsi build.fsx", StringComparison.Ordinal))
+
+let private normalizedValue (value: string) : string =
+    value.Trim().Trim([| '"'; '\'' |]).Replace(" ", "").Replace("\t", "").ToLowerInvariant()
+
+let private disablesJob (value: string) : bool =
+    match normalizedValue value with
+    | "false"
+    | "${{false}}" -> true
+    | _ -> false
+
+let private enablesContinueOnError (value: string) : bool =
+    match normalizedValue value with
+    | "true"
+    | "${{true}}" -> true
+    | _ -> false
+
+let private stepProblems (jobName: string) (step: YamlNode) : string list =
+    let problems = ResizeArray<string>()
+    let stepMap = mapping step
+
+    let label =
+        child "name" stepMap
+        |> Option.map scalar
+        |> Option.defaultValue "<unnamed step>"
+
+    match child "if" stepMap with
+    | Some node when disablesJob (scalar node) ->
+        problems.Add(sprintf "job '%s' step '%s' is disabled by if: %s" jobName label (scalar node))
+    | _ -> ()
+
+    match child "continue-on-error" stepMap with
+    | Some node when enablesContinueOnError (scalar node) ->
+        problems.Add(sprintf "job '%s' step '%s' enables continue-on-error" jobName label)
+    | _ -> ()
+
+    List.ofSeq problems
+
+let private jobProblems (name: string) (job: YamlMappingNode) : string list =
+    let problems = ResizeArray<string>()
+
+    match child "if" job with
+    | Some node when disablesJob (scalar node) ->
+        problems.Add(sprintf "job '%s' is disabled by if: %s" name (scalar node))
+    | _ -> ()
+
+    match child "continue-on-error" job with
+    | Some node when enablesContinueOnError (scalar node) ->
+        problems.Add(sprintf "job '%s' enables continue-on-error" name)
+    | _ -> ()
+
+    for step in sequenceOf (requiredChild "steps" job) do
+        problems.AddRange(stepProblems name step)
+
+    List.ofSeq problems
+
+/// Disabled jobs/steps and continue-on-error entries would let the gate report
+/// green without running the checks.
+let private gateViolations (root: YamlNode) : string list =
+    let jobs = mapping root |> requiredChild "jobs" |> mapping
+
+    [ "tooling"; "tooling-gate" ]
+    |> List.collect (fun name -> jobProblems name (mapping (requiredChild name jobs)))
+
+let private mutationWorkflow (jobExtra: string) (stepExtra: string) : string =
+    String.concat
+        "\n"
+        [ "name: mutation"
+          "on:"
+          "  pull_request:"
+          "jobs:"
+          "  tooling:"
+          "    runs-on: ubuntu-latest"
+          jobExtra
+          "    steps:"
+          "      - run: dotnet fsi build.fsx -- -p check-tooling"
+          stepExtra
+          "  tooling-gate:"
+          "    runs-on: ubuntu-latest"
+          "    steps:"
+          "      - run: dotnet fsi build.fsx -- -p check-ci-results" ]
 
 type ToolingWorkflowParityTests() =
     [<Fact>]
@@ -112,3 +195,39 @@ type ToolingWorkflowParityTests() =
         let permissions = requiredChild "permissions" gate |> mapping
         Assert.Equal("read", requiredChild "actions" permissions |> scalar)
         Assert.Equal("read", requiredChild "contents" permissions |> scalar)
+
+    [<Fact>]
+    member _.GateJobsAndStepsAreEnabled() =
+        Assert.Equal<string list>([], gateViolations (workflow ()))
+
+type GateMutationTests() =
+    [<Theory>]
+    [<InlineData("    if: false")>]
+    [<InlineData("    if: ${{ false }}")>]
+    [<InlineData("    if: '${{ false }}'")>]
+    member _.DisabledJobIsRejected(extra: string) =
+        let violations = gateViolations (parseDocument (mutationWorkflow extra ""))
+        Assert.True(violations |> List.exists (fun violation -> violation.Contains "job 'tooling' is disabled"))
+
+    [<Theory>]
+    [<InlineData("        if: false")>]
+    [<InlineData("        if: ${{ false }}")>]
+    member _.DisabledStepIsRejected(extra: string) =
+        let violations = gateViolations (parseDocument (mutationWorkflow "" extra))
+        Assert.True(violations |> List.exists (fun violation -> violation.Contains "step '<unnamed step>' is disabled"))
+
+    [<Theory>]
+    [<InlineData("    continue-on-error: true")>]
+    [<InlineData("    continue-on-error: 'true'")>]
+    [<InlineData("    continue-on-error: ${{ true }}")>]
+    member _.ContinueOnErrorJobIsRejected(extra: string) =
+        let violations = gateViolations (parseDocument (mutationWorkflow extra ""))
+        Assert.True(violations |> List.exists (fun violation -> violation.Contains "job 'tooling' enables continue-on-error"))
+
+    [<Theory>]
+    [<InlineData("        continue-on-error: true")>]
+    [<InlineData("        continue-on-error: 'true'")>]
+    [<InlineData("        continue-on-error: ${{ true }}")>]
+    member _.ContinueOnErrorStepIsRejected(extra: string) =
+        let violations = gateViolations (parseDocument (mutationWorkflow "" extra))
+        Assert.True(violations |> List.exists (fun violation -> violation.Contains "step '<unnamed step>' enables continue-on-error"))

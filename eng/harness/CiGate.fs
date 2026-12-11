@@ -57,6 +57,27 @@ let private readConclusion (element: JsonElement) : string =
     | true, value when value.ValueKind = JsonValueKind.String -> nonNull (value.GetString())
     | _ -> ""
 
+let private readSteps (jobName: string) (job: JsonElement) : Result<string list, string> =
+    match job.TryGetProperty "steps" with
+    | true, steps when steps.ValueKind = JsonValueKind.Array ->
+        let conclusions = ResizeArray<string>()
+        let mutable malformed = None
+
+        for step in steps.EnumerateArray() do
+            if malformed.IsNone then
+                if step.ValueKind = JsonValueKind.Object then
+                    conclusions.Add(readConclusion step)
+                else
+                    malformed <- Some(sprintf "the tooling matrix job '%s' contains a non-object step entry." jobName)
+
+        match malformed with
+        | Some message -> Error message
+        | None -> Ok(List.ofSeq conclusions)
+    | true, steps when steps.ValueKind = JsonValueKind.Null ->
+        Error(sprintf "the tooling matrix job '%s' has a null 'steps' value." jobName)
+    | true, _ -> Error(sprintf "the tooling matrix job '%s' has a non-array 'steps' value." jobName)
+    | _ -> Error(sprintf "the tooling matrix job '%s' has no 'steps' array." jobName)
+
 /// Parse the `jobs` array of one Actions run, keeping only tooling matrix legs.
 let parseJobs (json: string) : Result<JobLeg list, string> =
     try
@@ -81,20 +102,13 @@ let parseJobs (json: string) : Result<JobLeg list, string> =
                                 let name = nonNull (name.GetString())
 
                                 if name.StartsWith(toolingJobPrefix, StringComparison.Ordinal) then
-                                    let steps =
-                                        match job.TryGetProperty "steps" with
-                                        | true, steps when steps.ValueKind = JsonValueKind.Array ->
-                                            [ for step in steps.EnumerateArray() ->
-                                                  if step.ValueKind = JsonValueKind.Object then
-                                                      readConclusion step
-                                                  else
-                                                      "" ]
-                                        | _ -> []
-
-                                    legs.Add
-                                        { Name = name
-                                          Conclusion = readConclusion job
-                                          StepConclusions = steps }
+                                    match readSteps name job with
+                                    | Error message -> malformed <- Some message
+                                    | Ok steps ->
+                                        legs.Add
+                                            { Name = name
+                                              Conclusion = readConclusion job
+                                              StepConclusions = steps }
                             | _ -> malformed <- Some "the Actions jobs response contains a job without a string name."
 
                 match malformed with
@@ -135,6 +149,7 @@ let classifyResults (productResult: string) (toolingResult: string) (jobsJson: s
         | Ok legs ->
             let mutable infrastructure = 0
             let mutable required = 0
+            let mutable seen = Set.empty
 
             for leg in legs do
                 let requiredLeg =
@@ -148,7 +163,12 @@ let classifyResults (productResult: string) (toolingResult: string) (jobsJson: s
                 | None ->
                     lines.Add(errorLine (sprintf "unexpected tooling matrix job '%s'." leg.Name))
                     failed <- true
+                | Some _ when seen.Contains leg.Name ->
+                    lines.Add(errorLine (sprintf "duplicate tooling matrix job '%s'." leg.Name))
+                    failed <- true
                 | Some isRequired ->
+                    seen <- seen.Add leg.Name
+
                     if isRequired then
                         required <- required + 1
 
@@ -304,6 +324,15 @@ let mainWith
         match options.ProductResult, options.ToolingResult with
         | None, _ -> stderr.WriteLine(ToolName + ": error: argument -ProductResult is required"); 2
         | _, None -> stderr.WriteLine(ToolName + ": error: argument -ToolingResult is required"); 2
+        | Some productResult, Some toolingResult when toolingResult = "success" ->
+            // An all-green matrix never reads the jobs payload: the aggregate
+            // result already proves every leg succeeded.
+            let report = classifyResults productResult toolingResult ""
+
+            for line in report.Lines do
+                stdout.WriteLine line
+
+            report.ExitCode
         | Some productResult, Some toolingResult ->
             let jobs =
                 match options.JobsFile with

@@ -507,9 +507,17 @@ let runChildProcess
             proc.WaitForExit 5_000 |> ignore
             124
 
+    // After a timeout the killed tree normally closes the pipes, but a leaked
+    // grandchild can still hold them; never block past a bounded wait.
+    let readBounded (task: System.Threading.Tasks.Task<string>) =
+        try
+            if task.Wait 5_000 then task.Result else ""
+        with _ ->
+            ""
+
     { ExitCode = exitCode
-      Stdout = stdout.GetAwaiter().GetResult()
-      Stderr = stderr.GetAwaiter().GetResult() }
+      Stdout = readBounded stdout
+      Stderr = readBounded stderr }
 
 let private usageLine =
     "usage: verify-tooling [-h] [--repository-root PATH] [--json] [--skip-docs] [--skip-format]"

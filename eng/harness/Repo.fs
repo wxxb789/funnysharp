@@ -27,6 +27,22 @@ let tryFindRootFrom (startDirectory: string) : string option =
 let tryFindRoot () : string option =
     tryFindRootFrom Environment.CurrentDirectory
 
+/// The harness source directory while FSI loads these modules, or the assembly
+/// directory once compiled. Never the caller's current directory.
+let harnessLocation () : string =
+    let sourceDirectory = Path.GetFullPath __SOURCE_DIRECTORY__
+
+    if Directory.Exists sourceDirectory then
+        sourceDirectory
+    else
+        AppContext.BaseDirectory
+
+/// Walk up from the harness location, then fall back to the current directory.
+let tryFindRootFromHarnessLocation () : string option =
+    match tryFindRootFrom (harnessLocation ()) with
+    | Some root -> Some root
+    | None -> tryFindRoot ()
+
 /// The repository root, or a failure before any work runs.
 let repoRoot () : string =
     match tryFindRoot () with

@@ -168,7 +168,7 @@ type ClassifierTests() =
         Assert.Contains("::error::the Actions jobs response has no 'jobs' array.", lines report)
 
     [<Fact>]
-    member _.NullStepsCountAsNoSteps() =
+    member _.NullStepsPayloadFails() =
         let json =
             """
             {
@@ -182,8 +182,61 @@ type ClassifierTests() =
             """
 
         let report = classifyResults "success" "failure" json
-        Assert.Equal(0, report.ExitCode)
-        Assert.Contains("tooling matrix passed with 1 infrastructure-cancelled leg(s).", lines report)
+        Assert.Equal(1, report.ExitCode)
+        Assert.Contains("::error::the tooling matrix job 'tooling (ubuntu-latest)' has a null 'steps' value.", lines report)
+
+    [<Fact>]
+    member _.NonArrayStepsPayloadFails() =
+        let json =
+            """
+            {
+              "total_count": 2,
+              "jobs": [
+                { "name": "tooling (ubuntu-latest)", "conclusion": "success", "steps": {} },
+                { "name": "tooling (windows-2025)", "conclusion": "success", "steps": [] }
+              ]
+            }
+            """
+
+        let report = classifyResults "success" "failure" json
+        Assert.Equal(1, report.ExitCode)
+        Assert.Contains("::error::the tooling matrix job 'tooling (ubuntu-latest)' has a non-array 'steps' value.", lines report)
+
+    [<Fact>]
+    member _.NonObjectStepEntryFails() =
+        let json =
+            """
+            {
+              "total_count": 2,
+              "jobs": [
+                { "name": "tooling (ubuntu-latest)", "conclusion": "success", "steps": [ "checkout" ] },
+                { "name": "tooling (windows-2025)", "conclusion": "success", "steps": [] }
+              ]
+            }
+            """
+
+        let report = classifyResults "success" "failure" json
+        Assert.Equal(1, report.ExitCode)
+        Assert.Contains("::error::the tooling matrix job 'tooling (ubuntu-latest)' contains a non-object step entry.", lines report)
+
+    [<Fact>]
+    member _.DuplicateMatrixLegsFail() =
+        let json =
+            """
+            {
+              "total_count": 3,
+              "jobs": [
+                { "name": "tooling (ubuntu-latest)", "conclusion": "success", "steps": [] },
+                { "name": "tooling (ubuntu-latest)", "conclusion": "success", "steps": [] },
+                { "name": "tooling (macos-15)", "conclusion": "cancelled", "steps": [] }
+              ]
+            }
+            """
+
+        let report = classifyResults "success" "failure" json
+        Assert.Equal(1, report.ExitCode)
+        Assert.Contains("::error::duplicate tooling matrix job 'tooling (ubuntu-latest)'.", lines report)
+        Assert.Contains("::error::the required operating systems did not both report a result.", lines report)
 
 type CliTests() =
     [<Fact>]
@@ -201,6 +254,39 @@ type CliTests() =
         Assert.Equal(1, code)
         Assert.Contains("::error::tooling (windows-2025) concluded 'failure'", stdout.ToString())
         Assert.Empty(stderr.ToString())
+
+    [<Fact>]
+    member _.AllGreenMatrixSkipsGhApiAndRepositoryArguments() =
+        use stdout = new StringWriter()
+        use stderr = new StringWriter()
+        let mutable fetched = false
+
+        let fetch _ _ =
+            fetched <- true
+            Error "the gate must not read the jobs payload on an all-green matrix"
+
+        let code = mainWith stdout stderr fetch [ "-ProductResult"; "success"; "-ToolingResult"; "success" ]
+
+        Assert.Equal(0, code)
+        Assert.False(fetched)
+        Assert.Contains("tooling matrix and product job succeeded.", stdout.ToString())
+        Assert.Empty(stderr.ToString())
+
+    [<Fact>]
+    member _.ProductFailureWithSuccessfulToolingSkipsGhApi() =
+        use stdout = new StringWriter()
+        use stderr = new StringWriter()
+        let mutable fetched = false
+
+        let fetch _ _ =
+            fetched <- true
+            Error "the gate must not read the jobs payload when the matrix succeeded"
+
+        let code = mainWith stdout stderr fetch [ "-ProductResult"; "failure"; "-ToolingResult"; "success" ]
+
+        Assert.Equal(1, code)
+        Assert.False(fetched)
+        Assert.Contains("::error::the product build/test job concluded 'failure'.", stdout.ToString())
 
     [<Fact>]
     member _.MissingArgumentsAreUsageFailures() =
