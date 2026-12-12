@@ -179,7 +179,7 @@ let private workflowViolations (jobNames: string list) (root: YamlNode) : string
     |> List.collect (fun name -> jobProblems name (mapping (requiredChild name jobs)))
 
 let private gateViolations (root: YamlNode) : string list =
-    workflowViolations [ "tooling"; "tooling-gate" ] root
+    workflowViolations [ "tooling"; "product"; "tooling-gate" ] root
 
 let private mutationWorkflow (jobExtra: string) (stepExtra: string) : string =
     String.concat
@@ -197,7 +197,11 @@ let private mutationWorkflow (jobExtra: string) (stepExtra: string) : string =
           "  tooling-gate:"
           "    runs-on: ubuntu-latest"
           "    steps:"
-          "      - run: dotnet fsi build.fsx -- -p check-ci-results" ]
+          "      - run: dotnet fsi build.fsx -- -p check-ci-results"
+          "  product:"
+          "    runs-on: ubuntu-latest"
+          "    steps:"
+          "      - run: dotnet fsi build.fsx -- -p product" ]
 
 type ToolingWorkflowParityTests() =
     [<Fact>]

@@ -55,9 +55,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/*.csproj', '**/*.fsproj', '**/Directory.Build.props', 'global.json') }}
+          key: nuget-harness-${{ runner.os }}-${{ hashFiles('.harness/packages.lock.json', '.harness/*.fsproj', 'Directory.Build.props', 'global.json') }}
           restore-keys: |
-            nuget-${{ runner.os }}-
+            nuget-harness-${{ runner.os }}-
 
       - name: Install gitleaks
         uses: ./.github/actions/install-gitleaks
@@ -101,9 +101,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/*.csproj', '**/*.fsproj', '**/Directory.Build.props', 'global.json') }}
+          key: nuget-product-${{ runner.os }}-${{ hashFiles('src/**/packages.lock.json', 'tests/**/packages.lock.json', 'benchmarks/**/packages.lock.json', 'examples/**/packages.lock.json', '.harness/packages.lock.json', 'src/**/*.csproj', 'src/**/*.fsproj', 'tests/**/*.csproj', 'tests/**/*.fsproj', 'benchmarks/**/*.csproj', 'examples/**/*.csproj', '.harness/*.fsproj', 'Directory.Build.props', 'global.json') }}
           restore-keys: |
-            nuget-${{ runner.os }}-
+            nuget-product-${{ runner.os }}-
 
       - name: Run the product gate
         run: |
@@ -146,9 +146,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/*.csproj', '**/*.fsproj', '**/Directory.Build.props', 'global.json') }}
+          key: nuget-harness-${{ runner.os }}-${{ hashFiles('.harness/packages.lock.json', '.harness/*.fsproj', 'Directory.Build.props', 'global.json') }}
           restore-keys: |
-            nuget-${{ runner.os }}-
+            nuget-harness-${{ runner.os }}-
 
       - name: Require the tooling matrix and product gate
         env:

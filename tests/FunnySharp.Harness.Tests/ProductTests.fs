@@ -48,3 +48,21 @@ type SummaryTests() =
 
         Assert.Equal<(int * int) list>([ (3, 0) ], testSummaries log)
         Assert.Equal<string option>(None, summaryFailure log)
+
+    [<Fact>]
+    member _.IgnoresCountersOutsideASummaryBlock() =
+        let log = "  total: 999\n  skipped: 7\n" + summary 10 0
+        Assert.Equal<(int * int) list>([ (10, 0) ], testSummaries log)
+        Assert.Equal<string option>(None, summaryFailure log)
+
+    [<Fact>]
+    member _.RejectsASummaryBlockWithoutSkipped() =
+        let log = "Test run summary: Passed!\n  total: 5\n  failed: 0\n  succeeded: 5\n"
+        Assert.Equal<(int * int) list>([], testSummaries log)
+        Assert.Equal<string option>(Some TestRunFailureMessage, summaryFailure log)
+
+    [<Fact>]
+    member _.RejectsAnIncompleteBlockAfterACompleteOne() =
+        let log = summary 10 0 + "Test run summary: Passed!\n  skipped: 0\n"
+        Assert.Equal<(int * int) list>([ (10, 0) ], testSummaries log)
+        Assert.Equal<string option>(Some TestRunFailureMessage, summaryFailure log)

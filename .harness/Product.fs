@@ -36,29 +36,39 @@ let buildArguments: string list =
 
 /// Every unit-test project runs against the build above.
 let testArguments: string list =
-    [ "test"; SolutionFileName; "--configuration"; "Release"; "--no-build" ]
+    [ "test"; "--solution"; SolutionFileName; "--configuration"; "Release"; "--no-build" ]
 
-/// Complete (total, skipped) pairs from each `Test run summary:` block, in order.
-/// A block counts only when both counters follow its header.
-let testSummaries (text: string) : (int * int) list =
+type private SummaryScan =
+    { Summaries: (int * int) list
+      Incomplete: bool }
+
+/// Counters are read only inside a `Test run summary:` block; a block that ends
+/// without both counters marks the whole scan incomplete, and stray counters
+/// outside any block are ignored.
+let private scanSummaries (text: string) : SummaryScan =
     let summaries = ResizeArray<int * int>()
     let mutable total: int option = None
     let mutable skipped: int option = None
+    let mutable inSummary = false
+    let mutable incomplete = false
 
     let flush () =
-        match total, skipped with
-        | Some totalCount, Some skippedCount -> summaries.Add(totalCount, skippedCount)
-        | _ -> ()
+        if inSummary then
+            match total, skipped with
+            | Some totalCount, Some skippedCount -> summaries.Add(totalCount, skippedCount)
+            | _ -> incomplete <- true
 
         total <- None
         skipped <- None
+        inSummary <- false
 
     for rawLine in splitLines (stripAnsi text) do
         let line = rawLine.Trim()
 
         if summaryHeaderPattern.IsMatch line then
             flush ()
-        else
+            inSummary <- true
+        elif inSummary then
             match totalPattern.Match line with
             | matched when matched.Success -> total <- Some(Int32.Parse matched.Groups.["value"].Value)
             | _ ->
@@ -67,18 +77,33 @@ let testSummaries (text: string) : (int * int) list =
                 | _ -> ()
 
     flush ()
-    List.ofSeq summaries
+    { Summaries = List.ofSeq summaries
+      Incomplete = incomplete }
+
+/// Complete (total, skipped) pairs from each `Test run summary:` block, in order.
+let testSummaries (text: string) : (int * int) list =
+    (scanSummaries text).Summaries
 
 /// The failure message for a product test log, or None when every summary
-/// reports a positive total and zero skipped tests.
+/// block is complete, reports a positive total and zero skipped tests.
 let summaryFailure (text: string) : string option =
-    match testSummaries text with
-    | [] -> Some TestRunFailureMessage
-    | summaries when summaries |> List.forall (fun (total, skipped) -> total > 0 && skipped = 0) -> None
-    | _ -> Some TestRunFailureMessage
+    let scan = scanSummaries text
+
+    if scan.Incomplete || List.isEmpty scan.Summaries then
+        Some TestRunFailureMessage
+    elif scan.Summaries |> List.forall (fun (total, skipped) -> total > 0 && skipped = 0) then
+        None
+    else
+        Some TestRunFailureMessage
 
 let private run (root: string) (arguments: string list) (timeout: TimeSpan) : ProcessResult =
-    runTeeCaptureBounded (Some root) (InheritWith []) timeout DefaultMaxCaptureBytes "dotnet" arguments
+    runTeeCaptureBounded
+        (Some root)
+        (InheritWith [ "DOTNET_CLI_UI_LANGUAGE", Some "en" ])
+        timeout
+        DefaultMaxCaptureBytes
+        "dotnet"
+        arguments
 
 let private usageLine = "usage: product"
 
@@ -92,13 +117,13 @@ let main (argv: string array) : int =
         2
     else
         let root = repoRoot ()
-        let build = run root buildArguments (TimeSpan.FromMinutes 30.0)
+        let build = run root buildArguments (TimeSpan.FromMinutes 12.0)
 
         if build.ExitCode <> 0 then
             Console.Error.WriteLine(sprintf "ERROR: the product solution build failed with exit code %d." build.ExitCode)
             build.ExitCode
         else
-            let tests = run root testArguments (TimeSpan.FromMinutes 30.0)
+            let tests = run root testArguments (TimeSpan.FromMinutes 15.0)
             let log = tests.Stdout + "\n" + tests.Stderr
 
             match tests.ExitCode, summaryFailure log with
