@@ -28,6 +28,7 @@
     <Compile Include="Support.fs" />
     <Compile Include="ProgramTests.fs" />
     <Compile Include="MsBuildTests.fs" />
+    <Compile Include="ProductTests.fs" />
     <Compile Include="InvocationTests.fs" />
     <Compile Include="CheckToolingTests.fs" />
     <Compile Include="CiGateTests.fs" />

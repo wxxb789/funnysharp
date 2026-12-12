@@ -80,6 +80,30 @@ let private unpinnedUsesIn (workflowName: string) (root: YamlNode) : string list
     walk root
     List.ofSeq violations
 
+let private jobsOf (root: YamlNode) : YamlMappingNode =
+    mapping root |> requiredChild "jobs" |> mapping
+
+let private missingJobTimeouts (root: YamlNode) : string list =
+    let jobs = jobsOf root
+
+    [ for pair in jobs.Children do
+          let name = scalar pair.Key
+          let job = mapping pair.Value
+
+          match child "timeout-minutes" job |> Option.map scalar with
+          | Some value when fst (Int32.TryParse value) -> ()
+          | _ -> yield name ]
+
+let private topLevelContentsPermission (root: YamlNode) : string option =
+    match child "permissions" (mapping root) with
+    | Some permissions -> child "contents" (mapping permissions) |> Option.map scalar
+    | None -> None
+
+let private concurrencySetting (root: YamlNode) (key: string) : string option =
+    match child "concurrency" (mapping root) with
+    | Some concurrency -> child key (mapping concurrency) |> Option.map scalar
+    | None -> None
+
 let private jobNamed (name: string) : YamlMappingNode =
     workflow () |> mapping |> requiredChild "jobs" |> mapping |> requiredChild name |> mapping
 
@@ -155,7 +179,7 @@ let private workflowViolations (jobNames: string list) (root: YamlNode) : string
     |> List.collect (fun name -> jobProblems name (mapping (requiredChild name jobs)))
 
 let private gateViolations (root: YamlNode) : string list =
-    workflowViolations [ "tooling"; "tooling-gate" ] root
+    workflowViolations [ "tooling"; "product"; "tooling-gate" ] root
 
 let private mutationWorkflow (jobExtra: string) (stepExtra: string) : string =
     String.concat
@@ -173,7 +197,11 @@ let private mutationWorkflow (jobExtra: string) (stepExtra: string) : string =
           "  tooling-gate:"
           "    runs-on: ubuntu-latest"
           "    steps:"
-          "      - run: dotnet fsi build.fsx -- -p check-ci-results" ]
+          "      - run: dotnet fsi build.fsx -- -p check-ci-results"
+          "  product:"
+          "    runs-on: ubuntu-latest"
+          "    steps:"
+          "      - run: dotnet fsi build.fsx -- -p product" ]
 
 type ToolingWorkflowParityTests() =
     [<Fact>]
@@ -235,6 +263,36 @@ type ToolingWorkflowParityTests() =
     member _.ToolingWorkflowPinsEveryRemoteActionToAFullSha() =
         Assert.Equal<string list>([], unpinnedUsesIn "tooling.yml" (workflow ()))
 
+    [<Fact>]
+    member _.EveryJobDeclaresANumericTimeout() =
+        Assert.Equal<string list>([], missingJobTimeouts (workflow ()))
+
+    [<Fact>]
+    member _.WorkflowDeclaresReadOnlyContentsPermission() =
+        Assert.Equal(Some "read", topLevelContentsPermission (workflow ()))
+
+    [<Fact>]
+    member _.WorkflowCancelsOnlyPullRequestRuns() =
+        Assert.Equal(Some "tooling-${{ github.event.pull_request.number || github.ref }}", concurrencySetting (workflow ()) "group")
+
+        Assert.Equal(
+            Some "${{ github.event_name == 'pull_request' }}",
+            concurrencySetting (workflow ()) "cancel-in-progress"
+        )
+
+    [<Fact>]
+    member _.ProductJobCallsTheProductPipeline() =
+        let calls = harnessCalls (jobNamed "product")
+        Assert.Equal(1, List.length calls)
+        Assert.Contains("-p product", List.head calls)
+
+    [<Fact>]
+    member _.ProductJobDoesNotRestateTheBuildOrTestSteps() =
+        for text in runTexts (jobNamed "product") do
+            Assert.DoesNotContain("dotnet build", text)
+            Assert.DoesNotContain("dotnet test", text)
+            Assert.DoesNotContain("awk", text)
+
 type ReleaseWorkflowParityTests() =
     let releaseJobNamed (name: string) : YamlMappingNode =
         releaseWorkflow () |> mapping |> requiredChild "jobs" |> mapping |> requiredChild name |> mapping
@@ -265,6 +323,18 @@ type ReleaseWorkflowParityTests() =
     [<Fact>]
     member _.ReleaseWorkflowPinsEveryRemoteActionToAFullSha() =
         Assert.Equal<string list>([], unpinnedUsesIn "release.yml" (releaseWorkflow ()))
+
+    [<Fact>]
+    member _.EveryJobDeclaresANumericTimeout() =
+        Assert.Equal<string list>([], missingJobTimeouts (releaseWorkflow ()))
+
+    [<Fact>]
+    member _.WorkflowDeclaresReadOnlyContentsPermission() =
+        Assert.Equal(Some "read", topLevelContentsPermission (releaseWorkflow ()))
+
+    [<Fact>]
+    member _.WorkflowNeverCancelsInProgressRuns() =
+        Assert.Equal(Some "false", concurrencySetting (releaseWorkflow ()) "cancel-in-progress")
 
     [<Fact>]
     member _.UnpinnedActionInAnyWorkflowIsRejected() =

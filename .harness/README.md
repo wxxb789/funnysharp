@@ -28,6 +28,7 @@ explicit `<Compile Include="..." />`, and `CompatibilitySpec.validatePackage` pl
 
 ```bash
 dotnet fsi build.fsx -- -p check-tooling [--list] [--json]  # CI tooling gate
+dotnet fsi build.fsx -- -p product                          # CI product gate: Release build + unit tests
 dotnet fsi build.fsx -- -p verify-tooling [--json]          # contributor pre-check
 dotnet fsi build.fsx -- -p check-ci-results                 # classify matrix & product jobs
 dotnet fsi build.fsx -- -p check-action-pins                # YamlDotNet SHA-pin guard
@@ -56,7 +57,8 @@ short-path expansion (`GetLongPathNameW`), so pipelines work from root, subdirs,
 ## CI wiring
 
 - `.github/workflows/tooling.yml` calls `-p check-tooling` on the OS matrix and
-  `-p check-ci-results` in `tooling-gate`; `ToolingWorkflowParityTests` validates both
+  `-p product` in `product`; `tooling-gate` calls `-p check-ci-results`;
+  `ToolingWorkflowParityTests` validates both
   `tooling.yml` and `release.yml` via `YamlDotNet` (incl. 100% SHA-pinned `uses:`).
 - `.github/workflows/release.yml` is `workflow_dispatch` only and calls `-p release` and
   `-p compatibility`. Harness self-tests run in the `product` job's solution test run.

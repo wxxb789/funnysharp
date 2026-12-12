@@ -2,8 +2,9 @@
 
 - `tooling.yml`: push/PR automatic checks — incremental harness build,
   documentation snippets, Git action pins and the 1 MiB tracked-file guard on the
-  matrix, plus one `product` job that builds the solution and runs every unit-test
-  project. Its aggregate `tooling-gate` is the required check for ordinary PR merges.
+  matrix, plus one `product` job that calls `-p product` to build the solution and
+  run every unit-test project. Its aggregate `tooling-gate` is the required check
+  for ordinary PR merges.
   Pull requests run ubuntu and windows; macOS also runs on pushes to main and manual
   dispatch. The gate requires ubuntu and windows success, and treats a macOS leg
   cancelled before any runner picked it up as runner unavailability rather than a

@@ -30,6 +30,7 @@
     <Compile Include="Inventory.fs" />
     <Compile Include="VerticalSlice.fs" />
     <Compile Include="ToolingVerify.fs" />
+    <Compile Include="Product.fs" />
     <Compile Include="CheckTooling.fs" />
     <Compile Include="CiGate.fs" />
     <Compile Include="Performance.fs" />

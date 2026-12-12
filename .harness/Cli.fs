@@ -86,6 +86,7 @@ type Command =
 let commands: Command list =
     [ { Name = "build"; Description = "Build the solution or one project."; Options = "[--project <path>] [dotnet build options]"; Run = native "build" }
       { Name = "test"; Description = "Run the solution or one project's tests."; Options = "[--project <path>] [dotnet test options]"; Run = native "test" }
+      { Name = "product"; Description = "Build the Release solution and run every unit-test project."; Options = ""; Run = Product.main }
       { Name = "format"; Description = "Verify formatting for the solution or one project."; Options = "[--project <path>] [dotnet format options]"; Run = native "format" }
       { Name = "check-action-pins"; Description = "Check remote GitHub action pins."; Options = "[--repository-root <path>] [--verbose]"; Run = fun args -> ActionPins.main (Array.append [| "--verbose" |] args) }
       { Name = "check-file-sizes"; Description = "Check tracked files against the 1 MiB size guard and waiver staleness."; Options = "[--repository-root <path>]"; Run = FileSizes.main }
