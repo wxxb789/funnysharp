@@ -16,8 +16,8 @@ project is a library for unit tests, not a command executable.
 `verify-tooling`, full test suites, package-only vertical slices, compatibility,
 trim/AOT, evaluation and benchmark measurements are explicit manual commands.
 Do not automatically run them in Agent iterations. The only automatic full-suite
-run is the `product` job in `tooling.yml`; it covers the solution build and unit
-tests, not the other manual checks.
+run is the `product` job in `tooling.yml`, which calls `-p product`; it covers the
+solution build and unit tests, not the other manual checks.
 
 `verify-tooling` runs locked restore, Release build, tests, both examples, format
 and snippets. It is not release evidence. `--json`, `--skip-docs`, `--skip-format`

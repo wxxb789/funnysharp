@@ -19,8 +19,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tooling-${{ github.ref }}
-  cancel-in-progress: true
+  group: tooling-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOTNET_NOLOGO: true
@@ -44,12 +44,20 @@ jobs:
         os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest","windows-2025"]') || fromJSON('["ubuntu-latest","windows-2025","macos-15"]') }}
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/*.csproj', '**/*.fsproj', '**/Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
 
       - name: Install gitleaks
         uses: ./.github/actions/install-gitleaks
@@ -64,7 +72,7 @@ jobs:
 
       - name: Upload tooling logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tooling-logs-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/tooling-logs
@@ -72,55 +80,42 @@ jobs:
           retention-days: 7
 
   # The harness checks above never compile the shipping projects. This job is the
-  # product gate: it builds the whole solution and runs every test project, so a
-  # source or unit-test regression cannot merge green. Platform proof, package
-  # consumers, trimming and Native AOT stay in the manually dispatched release.
+  # product gate: one harness pipeline builds the whole solution and runs every
+  # test project, so a source or unit-test regression cannot merge green.
+  # Platform proof, package consumers, trimming and Native AOT stay in the
+  # manually dispatched release.
   product:
     name: product (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
-      - name: Prepare the product log directory
-        run: mkdir -p "$RUNNER_TEMP/product-logs"
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/*.csproj', '**/*.fsproj', '**/Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
 
-      - name: Build the product solution
+      - name: Run the product gate
         run: |
-          dotnet fsi build.fsx -- -p build --configuration Release -p:RestoreLockedMode=true 2>&1 \
-            | tee "$RUNNER_TEMP/product-logs/build.log"
-
-      - name: Run the product tests
-        run: |
-          dotnet fsi build.fsx -- -p test --configuration Release --no-build 2>&1 \
-            | tee "$RUNNER_TEMP/product-logs/test.log"
-
-      - name: Reject skipped product tests
-        run: |
-          awk '
-            BEGIN { ansi = sprintf("%c", 27) "\\[[0-9;?]*[ -/]*[@-~]" }
-            { gsub(ansi, "") }
-            /^Test run summary:/ { in_summary = 1; next }
-            in_summary && $1 == "total:" { total = $2 }
-            in_summary && $1 == "skipped:" { skipped = $2; seen = 1 }
-            END { exit !(seen && skipped + 0 == 0 && total + 0 > 0) }
-          ' "$RUNNER_TEMP/product-logs/test.log" || {
-            echo '::error::the product test run reported skipped tests, zero tests or no test summary.'
-            exit 1
-          }
+          dotnet fsi build.fsx -- -p product 2>&1 \
+            | tee "$RUNNER_TEMP/product.log"
 
       - name: Upload product logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: product-logs-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/product-logs
+          path: ${{ runner.temp }}/product.log
           if-no-files-found: ignore
           retention-days: 7
 
@@ -140,12 +135,20 @@ jobs:
       actions: read
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/*.csproj', '**/*.fsproj', '**/Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
 
       - name: Require the tooling matrix and product gate
         env:

@@ -305,6 +305,74 @@ let runCaptureBounded
     : ProcessResult =
     runCaptureWithLimit workingDirectory envMode timeout DefaultMaxCaptureBytes exe args
 
+/// Run a child process with stdout/stderr redirected, echoing every line to this
+/// process's stdout or stderr as it arrives and returning up to `maxCaptureBytes`
+/// of each stream's tail. Long gates stay observable in CI logs while their
+/// output remains available for machine checks.
+let runTeeCaptureBounded
+    (workingDirectory: string option)
+    (envMode: EnvironmentMode)
+    (timeout: TimeSpan)
+    (maxCaptureBytes: int)
+    (exe: string)
+    (args: string list)
+    : ProcessResult =
+    use proc = new Process()
+    proc.StartInfo <- createStartInfo exe args workingDirectory true envMode
+
+    if not (proc.Start()) then
+        invalidOp (sprintf "failed to start process '%s'" exe)
+
+    let capture (reader: StreamReader) (writer: TextWriter) : string =
+        let limit = max 64 maxCaptureBytes
+        let tail = System.Collections.Generic.Queue<string>()
+        let mutable retained = 0
+
+        let rec pump () =
+            match reader.ReadLine() with
+            | null -> ()
+            | line ->
+                writer.WriteLine line
+                tail.Enqueue line
+                retained <- retained + line.Length + 1
+
+                while retained > limit && tail.Count > 0 do
+                    let dropped = tail.Dequeue()
+                    retained <- retained - dropped.Length - 1
+
+                pump ()
+
+        pump ()
+
+        String.Join("\n", tail)
+
+    let stdoutTask = Task.Run(fun () -> capture proc.StandardOutput Console.Out)
+    let stderrTask = Task.Run(fun () -> capture proc.StandardError Console.Error)
+
+    let timeoutMs =
+        let ms = int64 timeout.TotalMilliseconds
+        if ms <= 0L then 1 elif ms > int64 Int32.MaxValue then Int32.MaxValue else int ms
+
+    if proc.WaitForExit timeoutMs then
+        { ExitCode = proc.ExitCode
+          Stdout = drainBounded "" stdoutTask
+          Stderr = drainBounded "" stderrTask }
+    else
+        killTree proc
+
+        let partialStderr = drainBounded "" stderrTask
+        let timeoutNotice = sprintf "step timed out after %ds" (max 1 (int timeout.TotalSeconds))
+
+        let combinedStderr =
+            if String.IsNullOrWhiteSpace partialStderr then
+                timeoutNotice
+            else
+                partialStderr.TrimEnd() + "\n" + timeoutNotice
+
+        { ExitCode = TimeoutExitCode
+          Stdout = drainBounded "" stdoutTask
+          Stderr = combinedStderr }
+
 /// Run a child process capturing raw stdout/stderr bytes, with MSBuild guards
 /// and a hard timeout that kills the process tree.
 let runCaptureBytesBounded

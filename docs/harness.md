@@ -49,11 +49,12 @@ are removed; one command registry owns dispatch and help.
 
 Heavy checks — package/platform/AOT scenarios, the full pre-check, evaluation cohorts
 and benchmarks — are **manual only**. The only automatic full-suite run is the
-`product` PR job's solution build and unit tests. Do not run the heavy checks
+`product` PR job's solution build and unit tests, which `-p product` reproduces
+locally. Do not run the heavy checks
 automatically during Agent development.
 `release.yml` is workflow-dispatch only. Automatic tooling CI calls
-`-p check-tooling` on every supported operating system; a separate `product` job
-builds the full solution and runs every unit-test project, and the aggregate
+`-p check-tooling` on every supported operating system; a separate `product` job calls
+`-p product` to build the full solution and run every unit-test project, and the aggregate
 `tooling-gate` job calls `-p check-ci-results` to classify both results. That gate
 gates ordinary PR merges, not release acceptance. It never runs the full pre-check,
 package consumers, trimming, Native AOT or benchmarks. `--offline` was removed
@@ -66,6 +67,7 @@ options and an already-restored build as needed.
 | --- | --- |
 | `build` | Build the solution. |
 | `test` | Run the solution tests. |
+| `product` | Build the Release solution with locked restore, run every unit-test project, and reject skipped or zero tests. |
 | `format` | Check C# formatting. |
 | `check-action-pins` | Check Git commit references for remote actions. |
 | `check-file-sizes` | Fail on a new committed tracked file above 1 MiB. |
