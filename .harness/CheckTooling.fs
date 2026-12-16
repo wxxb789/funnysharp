@@ -98,6 +98,14 @@ let checkSpecs (repositoryRoot: string) : CheckSpec list =
         Title = "Check tracked file sizes and waivers"
         Optional = false
         Command = verifier "check-file-sizes" FileSizes.mainWith }
+      { Id = "check-loc"
+        Title = "Check hand-written source files <= 1,000 LOC"
+        Optional = false
+        Command = verifier "check-loc" LocGuard.mainWith }
+      { Id = "check-line-endings"
+        Title = "Check LF line endings on tracked and non-ignored text files"
+        Optional = false
+        Command = verifier "check-line-endings" LineEndings.mainWith }
       { Id = "check-lockfiles"
         Title = "Check lockfile feed and hash hygiene"
         Optional = false
@@ -256,7 +264,7 @@ let private helpText =
         "\n"
         [ usageLine
           ""
-          "Run the lightweight CI tooling checks in declared order: harness build, documentation snippets, action pins, tracked file sizes, lockfile hygiene, and gitleaks secret scan."
+          "Run the lightweight CI tooling checks in declared order: harness build, documentation snippets, action pins, tracked file sizes, LOC guard, line endings, lockfile hygiene, and gitleaks secret scan."
           ""
           "options:"
           "  -h, --help            show this help message and exit"

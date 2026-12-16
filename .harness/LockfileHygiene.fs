@@ -27,6 +27,7 @@ let private bannedFeedPatterns =
       Regex(@"artifacts\.dev\.azure\.com", RegexOptions.IgnoreCase)
       Regex(@"(?:^|[^A-Za-z0-9_.-])(?:[A-Za-z0-9_-]+\.)*dev\.azure\.com(?=(?::\d+)?/(?:[^\s""'<>?#]*/)?_packaging(?:[/\s""'<>?#]|$))", RegexOptions.IgnoreCase)
       Regex(@"packagefeedproxy(?:\.[A-Za-z0-9._-]+)?", RegexOptions.IgnoreCase)
+      Regex(@"\bms-feed\b", RegexOptions.IgnoreCase)
       Regex(@"(?:^|[^A-Za-z0-9_.-])(?:[A-Za-z0-9_-]+\.)*microsoft\.io(?=$|[:/""'\s<>?#])", RegexOptions.IgnoreCase) ]
 
 let private sha1Pattern =

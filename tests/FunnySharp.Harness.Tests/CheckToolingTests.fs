@@ -45,6 +45,8 @@ type CommandShapeTests() =
           "verify-docs-snippets"
           "check-action-pins"
           "check-file-sizes"
+          "check-loc"
+          "check-line-endings"
           "check-lockfiles"
           "check-secrets" ]
 
@@ -106,7 +108,7 @@ type CommandShapeTests() =
                 | ChildProcess _ -> None)
 
         Assert.Equal<string list>(
-            [ "verify-docs-snippets"; "check-action-pins"; "check-file-sizes"; "check-lockfiles"; "check-secrets" ],
+            [ "verify-docs-snippets"; "check-action-pins"; "check-file-sizes"; "check-loc"; "check-line-endings"; "check-lockfiles"; "check-secrets" ],
             verifierNames
         )
 
@@ -116,6 +118,8 @@ type PipelineTests() =
           "verify-docs-snippets"
           "check-action-pins"
           "check-file-sizes"
+          "check-loc"
+          "check-line-endings"
           "check-lockfiles"
           "check-secrets" ]
 
