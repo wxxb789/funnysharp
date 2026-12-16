@@ -90,6 +90,8 @@ let commands: Command list =
       { Name = "format"; Description = "Verify formatting for the solution or one project."; Options = "[--project <path>] [dotnet format options]"; Run = native "format" }
       { Name = "check-action-pins"; Description = "Check remote GitHub action pins."; Options = "[--repository-root <path>] [--verbose]"; Run = fun args -> ActionPins.main (Array.append [| "--verbose" |] args) }
       { Name = "check-file-sizes"; Description = "Check tracked files against the 1 MiB size guard and waiver staleness."; Options = "[--repository-root <path>]"; Run = FileSizes.main }
+      { Name = "check-loc"; Description = "Check hand-written source and config files against the 1,000 LOC cap."; Options = "[--repository-root <path>]"; Run = LocGuard.main }
+      { Name = "check-line-endings"; Description = "Check tracked and non-ignored text files for LF-only line endings."; Options = "[--repository-root <path>]"; Run = LineEndings.main }
       { Name = "check-lockfiles"; Description = "Check lockfiles for corporate feeds or legacy SHA-1 entries."; Options = "[--repository-root <path>]"; Run = LockfileHygiene.main }
       { Name = "check-secrets"; Description = "Scan tracked and non-ignored files with gitleaks."; Options = "[--repository-root <path>]"; Run = Secrets.main }
       { Name = "verify-docs-snippets"; Description = "Verify documentation samples against source regions."; Options = "[--repository-root <path>] [--samples-root <path>]"; Run = DocsSnippets.main }

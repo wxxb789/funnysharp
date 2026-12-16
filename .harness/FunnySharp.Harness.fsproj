@@ -23,6 +23,8 @@
     <Compile Include="Repo.fs" />
     <Compile Include="ActionPins.fs" />
     <Compile Include="FileSizes.fs" />
+    <Compile Include="LocGuard.fs" />
+    <Compile Include="LineEndings.fs" />
     <Compile Include="LockfileHygiene.fs" />
     <Compile Include="Secrets.fs" />
     <Compile Include="DocsSnippets.fs" />

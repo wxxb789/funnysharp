@@ -37,6 +37,8 @@
     <Compile Include="ApiBaselineTests.fs" />
     <Compile Include="CheckActionPinsTests.fs" />
     <Compile Include="FileSizesTests.fs" />
+    <Compile Include="LocGuardTests.fs" />
+    <Compile Include="LineEndingsTests.fs" />
     <Compile Include="DocsSnippetsTests.fs" />
     <Compile Include="InventoryTests.fs" />
     <Compile Include="VerticalSliceTests.fs" />

@@ -136,15 +136,17 @@ type LockfileHygieneTests() =
                   "url = \"https://artifacts.dev.azure.com/org/feed\""
                   "url = \"https://dev.azure.com/org/proj/_packaging/feed/nuget/v3/index.json\""
                   "url = \"https://internal.microsoft.io/feed\""
+                  "<add key=\"ms-feed\" value=\"https://example.invalid/nuget/v3/index.json\" />"
                   "\"integrity\": \"sha1-abcdefghijklmnop==\"" ]
 
         let findings = LockfileHygiene.scanText "packages.lock.json" dirty
-        Assert.True(findings.Length >= 8, sprintf "expected findings across all corporate hosts + sha1, got %d" findings.Length)
+        Assert.True(findings.Length >= 9, sprintf "expected findings across all corporate hosts + ms-feed + sha1, got %d" findings.Length)
         Assert.Contains(findings, fun f -> f.Match.Contains("visualstudio.com"))
         Assert.Contains(findings, fun f -> f.Match.Contains("pkgs.dev.azure.com"))
         Assert.Contains(findings, fun f -> f.Match.Contains("artifacts.dev.azure.com"))
         Assert.Contains(findings, fun f -> f.Match.Contains("dev.azure.com"))
         Assert.Contains(findings, fun f -> f.Match.Contains("packagefeedproxy"))
+        Assert.Contains(findings, fun f -> f.Match.Contains("ms-feed"))
         Assert.Contains(findings, fun f -> f.Match.Contains("microsoft.io"))
         Assert.Contains(findings, fun f -> f.Match.Contains("sha1-"))
 

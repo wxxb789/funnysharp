@@ -18,7 +18,7 @@ explicit `<Compile Include="..." />`, and `CompatibilitySpec.validatePackage` pl
 | --- | --- |
 | `Cli.fs`, `Program.fs` | Pipeline registry, argument parsing, and CLI entrypoint |
 | `Proc.fs`, `MsBuild.fs`, `Repo.fs`, `Output.fs` | Shared subprocess tree-kill, MSBuild guards, 8.3 long-path root resolution |
-| `CheckTooling.fs`, `ActionPins.fs`, `FileSizes.fs`, `LockfileHygiene.fs`, `Secrets.fs` | Lightweight CI tooling gate and repository-wide guards |
+| `CheckTooling.fs`, `ActionPins.fs`, `FileSizes.fs`, `LocGuard.fs`, `LineEndings.fs`, `LockfileHygiene.fs`, `Secrets.fs` | Lightweight CI tooling gate and repository-wide guards |
 | `Evaluation{,Common,PrepFeed,Verify,Aggregate}.fs` | Coding-evaluation subcommands split along natural seams |
 | `FunnySharp.Harness.fsproj` + `packages.lock.json` | Compiled non-packable harness binary and locked restore |
 | `release-protocol.json` | Release step order and modes read by `ReleaseProtocol.fs` |
@@ -33,6 +33,8 @@ dotnet fsi build.fsx -- -p verify-tooling [--json]          # contributor pre-ch
 dotnet fsi build.fsx -- -p check-ci-results                 # classify matrix & product jobs
 dotnet fsi build.fsx -- -p check-action-pins                # YamlDotNet SHA-pin guard
 dotnet fsi build.fsx -- -p check-file-sizes                 # 1 MiB + stale-waiver guard
+dotnet fsi build.fsx -- -p check-loc                        # 1,000 LOC hand-written source guard
+dotnet fsi build.fsx -- -p check-line-endings               # LF / EOL hygiene guard
 dotnet fsi build.fsx -- -p check-lockfiles                  # corporate-feed & sha1- guard
 dotnet fsi build.fsx -- -p check-secrets                    # gitleaks (.gitleaks.toml) scan
 dotnet fsi build.fsx -- -p verify-docs-snippets
