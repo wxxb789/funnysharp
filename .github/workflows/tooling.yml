@@ -1,6 +1,6 @@
 name: tooling
 
-# Lightweight tooling checks on every supported operating system plus one Ubuntu
+# Lightweight tooling checks on Linux and Windows plus one Ubuntu
 # product build/test job. The required check is the aggregate `tooling-gate`;
 # manually dispatched release workflow contexts gate release acceptance, not
 # ordinary PR merges.
@@ -37,11 +37,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests run the operating systems GitHub can always schedule.
-        # macOS also runs on pushes to main and manual dispatch; tooling-gate
-        # treats a queue-cancelled macOS leg there as runner unavailability,
-        # so an unavailable macOS runner never blocks a pull request.
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest","windows-2025"]') || fromJSON('["ubuntu-latest","windows-2025","macos-15"]') }}
+        # macOS CI disabled 2026-12-24: GitHub-hosted macOS runner capacity; restore by reverting this line.
+        os: [ubuntu-latest, windows-2025]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,7 +116,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # One required aggregate check instead of three required matrix contexts.
+  # One required aggregate check instead of one check per job.
   # Runner-infrastructure cancellations are warnings, not code failures: a job
   # cancelled before any runner picked it up, or one GitHub never reports
   # complete after its last step succeeded. A leg that ran and failed still
