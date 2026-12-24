@@ -5,10 +5,8 @@
   matrix, plus one `product` job that calls `-p product` to build the solution and
   run every unit-test project. Its aggregate `tooling-gate` is the required check
   for ordinary PR merges.
-  Pull requests run ubuntu and windows; macOS also runs on pushes to main and manual
-  dispatch. The gate requires ubuntu and windows success, and treats a macOS leg
-  cancelled before any runner picked it up as runner unavailability rather than a
-  failure; a macOS leg that ran and failed still blocks the merge.
+  The tooling matrix runs Ubuntu and Windows on PRs, pushes to main and manual
+  dispatch. The macOS leg is temporarily disabled.
 - `release.yml`: **manual workflow_dispatch only** — canonical package build,
   full tests, platform consumers, trimming and AOT. Benchmarks are not run in CI.
 
